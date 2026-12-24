@@ -15,7 +15,7 @@ defaults:
 jobs:
   build:
     # Standard GitHub-hosted macOS runner; public repositories qualify for free standard-runner use.
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - name: Checkout source
