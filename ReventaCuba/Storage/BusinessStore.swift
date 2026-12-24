@@ -286,7 +286,7 @@ final class BusinessStore: ObservableObject {
             if !ok { data = before; protectedLoadFailure = wasProtected }
             return ok
         } catch {
-            lastError = "No se importó el respaldo: \\(error.localizedDescription)"
+            lastError = "No se importó el respaldo: \(error.localizedDescription)"
             return false
         }
     }

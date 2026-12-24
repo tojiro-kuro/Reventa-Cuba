@@ -54,7 +54,7 @@ struct SettingsView: View {
                             }
                             .buttonStyle(.plain)
                             .foregroundColor(selected ? option.color : .secondary)
-                            .accessibilityLabel("Paleta \\(option.title)\\(selected ? ", seleccionada" : "")")
+                            .accessibilityLabel("Paleta \(option.title)\(selected ? ", seleccionada" : "")")
                         }
                     }
                     .accessibilityElement(children: .contain)
