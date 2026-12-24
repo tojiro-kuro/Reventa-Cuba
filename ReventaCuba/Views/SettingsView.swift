@@ -12,6 +12,8 @@ struct SettingsView: View {
     @State private var light = ""
     @State private var normal = ""
     @State private var heavy = ""
+    @State private var usualMin = ""
+    @State private var usualMax = ""
     @State private var showExporter = false
     @State private var showImporter = false
     @State private var activeAlert: SettingsAlert?
@@ -43,7 +45,11 @@ struct SettingsView: View {
                     HStack(spacing: 5) {
                         ForEach(AccentPalette.allCases) { option in
                             let selected = preferences.palette == option
-                            Button { preferences.palette = option } label: {
+                            Button {
+                                withAnimation(reduceMotion || !store.data.config.effects ? nil : .easeInOut(duration: 0.38)) {
+                                    preferences.palette = option
+                                }
+                            } label: {
                                 VStack(spacing: 5) {
                                     Circle().fill(option.color).frame(width: 16, height: 16)
                                     Text(option.shortTitle).font(.caption2.weight(selected ? .semibold : .regular))
@@ -54,7 +60,7 @@ struct SettingsView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(selected ? option.color : Color.primary.opacity(0.08), lineWidth: selected ? 1.2 : 0.7))
                                 .contentShape(RoundedRectangle(cornerRadius: 9))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(InteractiveButtonStyle(enabled: !reduceMotion && store.data.config.effects))
                             .foregroundColor(selected ? option.color : .secondary)
                             .accessibilityLabel("Paleta \(option.title)\(selected ? ", seleccionada" : "")")
                             .accessibilityAddTraits(selected ? .isSelected : [])
@@ -62,6 +68,9 @@ struct SettingsView: View {
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Paletas de acento")
+                    palettePreview
+                        .padding(.top, 4)
+                        .animation(reduceMotion || !store.data.config.effects ? nil : .easeInOut(duration: 0.38), value: preferences.palette)
                 }
                 Section("Interfaz") {
                     Toggle("Animaciones sutiles", isOn: Binding(
@@ -72,7 +81,13 @@ struct SettingsView: View {
                             }
                         }
                     ))
-                    Text("Suaviza cambios en listas y métricas. También activa una vibración ligera al confirmar; iOS puede limitar animaciones con Reducir movimiento.")
+                    Text("Transiciones breves en listas y métricas. Reducir movimiento de iOS siempre se respeta.")
+                        .font(.footnote).foregroundColor(.secondary)
+                    Toggle("Vibración al confirmar", isOn: Binding(
+                        get: { store.data.config.haptics },
+                        set: { enabled in _ = store.updateConfig { $0.haptics = enabled } }
+                    ))
+                    Text("Toque breve al guardar o completar acciones. Puedes apagarlo sin quitar animaciones ni sonidos.")
                         .font(.footnote).foregroundColor(.secondary)
                     Toggle("Sonido de confirmación", isOn: Binding(
                         get: { store.data.config.sound },
@@ -88,11 +103,13 @@ struct SettingsView: View {
                     Text("Usa la tarifa real de tu agencia en USD/lb. El cálculo es peso × tarifa × tasa CUP/USD. Si no la cambiaste, 4.5 es solo el valor inicial editable, no una tarifa verificada.").font(.footnote).foregroundColor(.secondary)
                     Button("Guardar tasa y tarifa") { AppMotion.perform(!reduceMotion && store.data.config.effects) { saveMainSettings() } }
                 }
-                Section("Peso estimado por pieza (lb)") {
-                    Text("Valores iniciales editables por pieza: Ligero 0.003 lb, Normal/mediano 0.010 lb y Pesado 0.030 lb. Son referencias orientativas, no pesos medidos. Elige ligero para una pieza pequeña, normal para una pieza intermedia y pesado para una pieza más grande o densa. En un set de 10 pinzas pequeñas, por ejemplo, clasifica una pinza y escribe 10 en piezas por paquete.").font(.footnote).foregroundColor(.secondary)
+                Section("Pesos y rango habitual del paquete") {
+                    Text("Las categorías son estimaciones editables por pieza, no una regla fija ni una medición. El peso del paquete completo se suma con la cantidad de piezas. También puedes elegir Personalizado por producto. El rango habitual solo genera una advertencia; nunca fuerza ni cambia el cálculo.").font(.footnote).foregroundColor(.secondary)
                     TextField("Ligero · lb por pieza", text: $light).keyboardType(.decimalPad)
                     TextField("Normal / mediano · lb por pieza", text: $normal).keyboardType(.decimalPad)
                     TextField("Pesado · lb por pieza", text: $heavy).keyboardType(.decimalPad)
+                    TextField("Rango habitual mínimo del paquete · lb", text: $usualMin).keyboardType(.decimalPad)
+                    TextField("Rango habitual máximo del paquete · lb", text: $usualMax).keyboardType(.decimalPad)
                     Button("Guardar estimaciones de peso") { AppMotion.perform(!reduceMotion && store.data.config.effects) { saveWeights() } }
                     if !store.data.config.weightEstimates.complete {
                         Text("Falta completar las tres categorías para usar el cálculo de flete por producto.").font(.caption).foregroundColor(.orange)
@@ -127,26 +144,13 @@ struct SettingsView: View {
                 ErrorBanner()
             }
             .keyboardDismissToolbar()
-            .overlay(alignment: .bottom) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let message = localMessage, localMessageIsSuccess {
-                    Label(message, systemImage: "checkmark.circle.fill")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundColor(.green)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .frame(maxWidth: 420, alignment: .leading)
-                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.green.opacity(0.22), lineWidth: 1))
-                        .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 4)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 14)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(.updatesFrequently)
+                    AppStatusNotice(message: message, symbol: "checkmark.circle.fill")
+                        .transition(.opacity)
                 }
             }
-            .animation(reduceMotion ? nil : AppMotion.subtle, value: localMessage)
+            .animation(reduceMotion || !store.data.config.effects ? nil : AppMotion.subtle, value: localMessage)
             .navigationTitle("Ajustes")
             .onAppear(perform: fillFields)
             .fileExporter(isPresented: $showExporter, document: exportDocument, contentType: .json,
@@ -189,6 +193,36 @@ struct SettingsView: View {
         }.navigationViewStyle(.stack)
     }
 
+    private var palettePreview: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Mercora")
+                    .font(.headline.weight(.semibold))
+                Text("Vista previa de tu color de acento")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "sparkle")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundColor(preferences.palette.color)
+                .frame(width: 42, height: 42)
+                .background(preferences.palette.color.opacity(0.13), in: Circle())
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(Color(.secondarySystemBackground))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .fill(LinearGradient(colors: [preferences.palette.color.opacity(0.16), .clear, preferences.palette.color.opacity(0.045)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(preferences.palette.color.opacity(0.28), lineWidth: 0.9))
+        .accessibilityElement(children: .combine)
+    }
+
     private func fillFields() {
         rate = UIFormat.number(store.data.config.rate)
         tax = UIFormat.number(store.data.config.taxPerLb)
@@ -196,6 +230,8 @@ struct SettingsView: View {
         light = store.data.config.weightEstimates.lightLb.map { UIFormat.number($0, digits: 4) } ?? ""
         normal = store.data.config.weightEstimates.normalLb.map { UIFormat.number($0, digits: 4) } ?? ""
         heavy = store.data.config.weightEstimates.heavyLb.map { UIFormat.number($0, digits: 4) } ?? ""
+        usualMin = UIFormat.number(store.data.config.usualShippingMinLb, digits: 2)
+        usualMax = UIFormat.number(store.data.config.usualShippingMaxLb, digits: 2)
     }
     private func saveMainSettings() {
         guard let r = UIFormat.parse(rate), r.isFinite, r > 0,
@@ -217,12 +253,19 @@ struct SettingsView: View {
             showLocalMessage("Ordena las estimaciones de menor a mayor: ligero < normal < pesado.")
             return
         }
+        guard let enteredMin = UIFormat.parse(usualMin), enteredMin.isFinite, enteredMin > 0,
+              let enteredMax = UIFormat.parse(usualMax), enteredMax.isFinite, enteredMax >= enteredMin else {
+            showLocalMessage("El rango habitual debe ser válido y el máximo no puede ser menor que el mínimo.")
+            return
+        }
         let saved = store.updateConfig { config in
             config.weightEstimates.lightLb = enteredLight
             config.weightEstimates.normalLb = enteredNormal
             config.weightEstimates.heavyLb = enteredHeavy
+            config.usualShippingMinLb = enteredMin
+            config.usualShippingMaxLb = enteredMax
         }
-        showSaveResult(saved, successMessage: "Estimaciones de peso guardadas.")
+        showSaveResult(saved, successMessage: "Pesos y rango habitual guardados.")
     }
     private func saveGoal() {
         guard let value = UIFormat.parse(goal), value.isFinite, value >= 0 else {
@@ -240,7 +283,7 @@ struct SettingsView: View {
             return
         }
         showLocalMessage(successMessage, success: true)
-        AppFeedback.confirm(effectsEnabled: store.data.config.effects && !reduceMotion,
+        AppFeedback.confirm(hapticsEnabled: store.data.config.haptics,
                             soundEnabled: store.data.config.sound)
     }
     private func showLocalMessage(_ message: String, success: Bool = false) {

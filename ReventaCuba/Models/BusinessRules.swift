@@ -44,7 +44,8 @@ enum BusinessRules {
     }
 
     static func calculate(items: [PurchaseItem], actualPackageWeightLb: Double?, config: AppConfig,
-                          rate: Double? = nil, taxPerLb: Double? = nil) throws -> PurchaseCalculation {
+                          rate: Double? = nil, taxPerLb: Double? = nil,
+                          manualShippingCUP: Double? = nil) throws -> PurchaseCalculation {
         guard !items.isEmpty else { throw BusinessRuleError.invalid("Agrega al menos un producto.") }
         let exchangeRate = rate ?? config.rate
         let perLb = taxPerLb ?? config.taxPerLb
@@ -53,33 +54,107 @@ enum BusinessRules {
         if let actual = actualPackageWeightLb, !actual.isFinite || actual <= 0 {
             throw BusinessRuleError.invalid("El peso real del paquete debe ser mayor que cero; si no lo sabes, déjalo vacío.")
         }
-        guard config.weightEstimates.complete else { throw BusinessRuleError.weightsNotConfigured }
-
+        if let manual = manualShippingCUP, !manual.isFinite || manual < 0 {
+            throw BusinessRuleError.invalid("El flete manual total debe ser un número igual o mayor que cero.")
+        }
         var totalMerchandise = 0.0
         var lineWeights: [Double] = []
         var lineValues: [Double] = []
+        var linePieces: [Double] = []
         for item in items {
             guard item.price > 0, item.price.isFinite, item.qty > 0, item.piecesPerUnit > 0,
                   item.currency == "USD" || item.currency == "CUP" else {
                 throw BusinessRuleError.invalid("Cada producto necesita precio, moneda, paquetes y piezas por paquete válidos.")
             }
-            guard let tier = item.weightTier, let eachLb = config.weightEstimates.pounds(for: tier), eachLb > 0 else {
-                throw BusinessRuleError.invalid("Selecciona ligero, normal/mediano o pesado por pieza para cada producto.")
+            let eachLb: Double
+            if let custom = item.customWeightLbPerPiece {
+                guard custom.isFinite, custom > 0 else { throw BusinessRuleError.invalid("El peso personalizado por pieza debe ser mayor que cero.") }
+                eachLb = custom
+            } else if let tier = item.weightTier, let configured = config.weightEstimates.pounds(for: tier), configured.isFinite, configured > 0 {
+                eachLb = configured
+            } else {
+                throw BusinessRuleError.invalid("Elige Ligero, Normal/Mediano, Pesado o ingresa un peso personalizado por pieza.")
+            }
+            if let manualPiece = item.manualShippingCUPPerPiece,
+               !manualPiece.isFinite || manualPiece < 0 {
+                throw BusinessRuleError.invalid("El flete manual por pieza debe ser un número igual o mayor que cero.")
             }
             let value = lineValue(price: item.price, currency: item.currency, rate: exchangeRate, quantity: item.qty)
             let weight = eachLb * Double(item.piecesPerUnit) * Double(item.qty)
-            guard value.isFinite, value > 0, weight.isFinite, weight > 0 else { throw BusinessRuleError.invalid("No se pudo calcular el peso o costo de un producto; revisa cantidades y precios.") }
+            let pieces = Double(item.piecesPerUnit) * Double(item.qty)
+            guard value.isFinite, value > 0, weight.isFinite, weight > 0, pieces.isFinite, pieces > 0 else {
+                throw BusinessRuleError.invalid("No se pudo calcular el peso o costo de un producto; revisa cantidades y precios.")
+            }
             totalMerchandise += value
             lineValues.append(value)
             lineWeights.append(weight)
+            linePieces.append(pieces)
         }
         let estimatedWeight = lineWeights.reduce(0, +)
         let shippingWeight = actualPackageWeightLb ?? estimatedWeight
         guard estimatedWeight > 0, estimatedWeight.isFinite else { throw BusinessRuleError.weightsNotConfigured }
-        let shippingTotal = shippingCost(weightLb: shippingWeight, ratePerLbUSD: perLb, exchangeRate: exchangeRate)
-        guard shippingTotal.isFinite, shippingTotal >= 0 else { throw BusinessRuleError.invalid("El flete calculado excede el rango que puede manejarse.") }
+        let calculatedShippingTotal = shippingCost(weightLb: shippingWeight, ratePerLbUSD: perLb, exchangeRate: exchangeRate)
+        let lineOverrides = items.map { $0.manualShippingCUPPerPiece }
+        let hasLineOverrides = lineOverrides.contains { $0 != nil }
+        var shippingTotal = calculatedShippingTotal
+        var shares = Array(repeating: 0.0, count: items.count)
+
+        if let manual = manualShippingCUP {
+            shippingTotal = manual
+            var fixedTotal = 0.0
+            for index in items.indices {
+                if let value = lineOverrides[index] {
+                    shares[index] = value * linePieces[index]
+                    fixedTotal += shares[index]
+                }
+            }
+            var remainder = manual - fixedTotal
+            guard remainder >= -0.005 else {
+                throw BusinessRuleError.invalid("Los fletes por pieza superan el flete total del paquete.")
+            }
+            let fixedIndices = items.indices.filter { lineOverrides[$0] != nil }
+            let openIndices = items.indices.filter { lineOverrides[$0] == nil }
+            if openIndices.isEmpty {
+                guard abs(remainder) <= 0.005,
+                      let correctionTarget = fixedIndices.max(by: { shares[$0] < shares[$1] }),
+                      shares[correctionTarget] + remainder >= 0 else {
+                    throw BusinessRuleError.invalid("Las asignaciones por producto deben sumar el flete total del paquete.")
+                }
+                // Absorb only floating-point/sub-cent rounding so the stored shares match the entered total.
+                shares[correctionTarget] += remainder
+            } else {
+                if remainder < 0 {
+                    guard let correctionTarget = fixedIndices.max(by: { shares[$0] < shares[$1] }),
+                          shares[correctionTarget] + remainder >= 0 else {
+                        throw BusinessRuleError.invalid("Los fletes por pieza superan el flete total del paquete.")
+                    }
+                    shares[correctionTarget] += remainder
+                    remainder = 0
+                }
+                let openWeight = openIndices.reduce(0.0) { $0 + lineWeights[$1] }
+                guard openWeight.isFinite, openWeight > 0 else {
+                    throw BusinessRuleError.invalid("No se pudo repartir el flete restante según el peso estimado.")
+                }
+                var allocated = 0.0
+                for index in openIndices.dropLast() {
+                    shares[index] = remainder * lineWeights[index] / openWeight
+                    allocated += shares[index]
+                }
+                if let lastOpen = openIndices.last {
+                    shares[lastOpen] = max(0, remainder - allocated)
+                }
+            }
+        } else {
+            guard calculatedShippingTotal.isFinite, calculatedShippingTotal >= 0 else {
+                throw BusinessRuleError.invalid("El flete calculado excede el rango que puede manejarse.")
+            }
+            shares = lineWeights.map { calculatedShippingTotal * $0 / estimatedWeight }
+            for index in items.indices {
+                if let value = lineOverrides[index] { shares[index] = value * linePieces[index] }
+            }
+            shippingTotal = shares.reduce(0, +)
+        }
         let total = totalMerchandise + shippingTotal
-        let shares = lineWeights.map { shippingTotal * $0 / estimatedWeight }
         var unitCosts: [Double] = []
         for index in items.indices {
             unitCosts.append((lineValues[index] + shares[index]) / Double(max(1, items[index].qty)))
@@ -205,6 +280,8 @@ enum BusinessRules {
               data.config.rate.isFinite, data.config.rate > 0,
               data.config.taxPerLb.isFinite, data.config.taxPerLb >= 0,
               data.config.goal.isFinite, data.config.goal >= 0,
+              data.config.usualShippingMinLb.isFinite, data.config.usualShippingMinLb > 0,
+              data.config.usualShippingMaxLb.isFinite, data.config.usualShippingMaxLb >= data.config.usualShippingMinLb,
               data.purchases.count < 100_000, data.products.count < 100_000,
               data.orders.count < 100_000, data.sales.count < 100_000 else {
             throw BusinessRuleError.invalid("La versión, configuración o estructura del respaldo no es válida.")
@@ -216,7 +293,8 @@ enum BusinessRules {
             guard product.qty >= 0, product.sold >= 0, product.piecesPerUnit > 0,
                   product.costCUP.isFinite, product.costCUP >= 0,
                   product.marketPriceCUP.isFinite, product.marketPriceCUP >= 0,
-                  product.suggestedPriceCUP.isFinite, product.suggestedPriceCUP >= 0 else {
+                  product.suggestedPriceCUP.isFinite, product.suggestedPriceCUP >= 0,
+                  product.customWeightLbPerPiece.map({ $0.isFinite && $0 > 0 }) ?? true else {
                 throw BusinessRuleError.invalid("Un producto del respaldo contiene cantidades o precios no válidos.")
             }
         }
@@ -247,6 +325,8 @@ enum BusinessRules {
             for item in purchase.items {
                 guard item.price.isFinite, item.price > 0, item.qty > 0, item.piecesPerUnit > 0,
                       item.marketPriceCUP.isFinite, item.marketPriceCUP >= 0,
+                      item.customWeightLbPerPiece.map({ $0.isFinite && $0 > 0 }) ?? true,
+                      item.manualShippingCUPPerPiece.map({ $0.isFinite && $0 >= 0 }) ?? true,
                       item.currency == "USD" || item.currency == "CUP" else {
                     throw BusinessRuleError.invalid("Un artículo de compra del respaldo contiene datos no válidos.")
                 }

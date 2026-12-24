@@ -2,6 +2,38 @@
 
 Proyecto nativo para iOS 15 o posterior, pensado para compilarse en GitHub Actions con una Mac en la nube y luego instalarse en un dispositivo compatible mediante TrollStore. No es una conversión de la APK ni una PWA.
 
+## Cambios añadidos para la revisión v8
+
+- Inventario: además de deslizar hacia la derecha para abrir, desliza de derecha a izquierda para archivar; los archivados quedan en una lista separada y se pueden restaurar.
+- Eliminación permanente: se ofrece solo si el producto ya llegó y no tiene ventas ni pedidos vinculados. Siempre pide confirmación. Si hay movimientos o la compra sigue en camino, se conserva el registro y se archiva en vez de borrar el historial.
+- Los productos archivados no se pueden elegir para nuevas ventas o pedidos; los pedidos históricos se conservan.
+- Nueva compra con varios productos: el borrador se guarda automáticamente y de forma local en este iPhone; si se cierra o se sale del formulario y se vuelve a abrir, recupera los datos escritos. Al completar y guardar correctamente la compra, se limpia el borrador.
+- No se cambió la fórmula comercial ni se modificó el workflow de compilación.
+
+## Cambios de la revisión v9
+
+- Costo de compra en el simulador y alta manual de producto: ahora se puede ingresar por paquete o por pieza. Los cálculos de inventario siguen guardando costo por pieza y cantidad en piezas.
+- Flete: se mantiene el cálculo por libras, pero ahora puede reemplazarse con el flete total manual del paquete (CUP) o con una asignación manual por pieza/producto. En paquetes mixtos, la parte restante se distribuye por peso estimado; las asignaciones manuales se respetan y deben cuadrar con el total cuando todas las líneas tienen valor.
+- Peso: categorías Ligero/Normal/Pesado siguen siendo editables en Ajustes; se añade Peso personalizado por pieza en compras, simulador e inventario. El peso del paquete completo se suma desde todas las piezas. Un peso real/facturable opcional prevalece sobre el estimado.
+- El rango usual del paquete (inicialmente 1–1.5 lb) se puede editar; fuera del rango se muestra una alerta sin forzar ni alterar el cálculo.
+- En el ejemplo del usuario: 300 CUP/pieza × 12 piezas + 600 CUP de flete = 350 CUP de costo puesto por pieza y 4,200 CUP por el lote. Al introducir el precio de venta, se calcula equilibrio y resultado.
+- Paleta: Ajustes anima una vista previa con el mismo degradado sutil de bienvenida, respetando Reducir movimiento.
+- Compatibilidad: campos nuevos son opcionales o tienen valores predeterminados para leer respaldos existentes; la preferencia háptica ausente en respaldos antiguos se interpreta como activada para conservar el comportamiento previo. No se cambia el workflow ni la fórmula de flete.
+- **Todavía no hay aprendizaje estadístico automático, análisis real de inflación ni prueba de fluidez tipo Telegram.** Esta versión aporta un rango configurable y reglas deterministas explicables; los ajustes de rendimiento deben medirse en el iPhone, no darse por logrados sin perfilado.
+
+## Fluidez e interacción (revisión en curso)
+
+- Home revela el contenido de forma breve y anima la entrada/cambio de métricas; Inventario, Compras y Pedidos animan inserciones y cambios de estado. Los botones de acción usan una respuesta táctil visual discreta y las operaciones completadas conservan su confirmación háptica/sonora según Ajustes.
+- Los cambios de paleta conservan el degradado suave de bienvenida y Ajustes; las transiciones del contenido principal responden al interruptor de efectos. **Reducir movimiento de iOS prevalece** y deja cambios inmediatos.
+- Home propone una tarjeta visual de “Siguiente paso” basada en registros locales: un CTA que solo navega; cuando no hay pendientes, muestra “Todo al día por ahora” sin inventar tareas. Se puede ignorar.
+- Archivar/restaurar en Inventario muestra una franja de estado integrada, con opción temporal de deshacer; comparte el mismo lenguaje visual que las confirmaciones de Ajustes. Borrar definitivamente sigue siendo una acción separada que requiere confirmación.
+- Las confirmaciones de guardado en Ajustes ahora se integran en una franja inferior sobria, usan el color de acento elegido y reservan espacio para no tapar el formulario.
+- En cada artículo, una barra Paquete/Pieza permite indicar si la compra se cuenta por paquetes o por unidades sueltas; al elegir Pieza, la cantidad y el costo se entienden por pieza. En alta de producto se ofrece la misma elección. El cálculo sigue guardando existencias como piezas individuales.
+- Los teclados de importes, pesos y cantidades son numéricos; nombres de producto, compra y cliente usan teclado de texto. Los selectores usan el control segmentado nativo de iOS y las opciones dependientes entran/salen con una transición breve, desactivada al apagar efectos o activar Reducir movimiento.
+- Si el dueño configura una meta mensual, el progreso aclara cuánto resta y confirma brevemente cuando se alcanza. No hay rachas, premios aleatorios ni pérdida de progreso.
+- Estas son mejoras de interfaz implementadas en el código, no una medición de rendimiento. Falta compilar, recorrer las pantallas en iPhone y perfilar respuesta táctil, scroll, fotogramas y trabajo del hilo principal en dispositivos actuales y antiguos. No se afirma que haya quedado fluida ni que alcance una frecuencia de cuadros determinada.
+- El análisis de evidencia, límites y principios para retener sin anuncios ni patrones manipuladores está en `RETENCION_ETICA_MERCORA.md`.
+
 ## Estado actual
 
 - Nombre visible de la app: **Mercora**. Se actualizó la etiqueta del iPhone y el título de la app; se conservaron el esquema técnico `ReventaCuba` y el identificador de paquete para proteger continuidad de instalación/datos.
@@ -41,7 +73,7 @@ Esta revisión se preparó como un solo lote, no como compilaciones por cada ret
 - Los ajustes guardados muestran confirmación visible y breve con icono; los errores de validación se distinguen con icono de alerta y permanecen explicados. Los mensajes son accesibles y las animaciones respetan Reducir movimiento.
 - Cancelar un pedido requiere confirmación y explica que liberará piezas reservadas. El botón de quitar un artículo de un borrador mantiene un área táctil mínima de 44 puntos y aclara que no borra productos guardados.
 - Las vistas de pestañas se difieren hasta que SwiftUI las necesita para reducir trabajo inicial. El tiempo real de arranque aún debe medirse en el iPhone; no se declara resuelto el bloqueo hasta esa prueba.
-- Compras, pedidos e inventario incluyen atajos por deslizamiento. En Ajustes se pueden apagar animaciones/vibración ligera y habilitar por separado un tono breve de confirmación (apagado por defecto).
+- Compras, pedidos e inventario incluyen atajos por deslizamiento. En Ajustes, animaciones, vibración háptica y sonido se controlan por separado; los efectos de movimiento respetan Reducir movimiento.
 - El resumen de ventas y de reservas evita varios recorridos repetidos por las colecciones en la misma pantalla.
 - Los formularios validan entradas antes de guardar (incluidos peso real, meta, precio local y anticipo), explican errores y no cierran la pantalla si una operación no se guardó.
 - Se puede quitar la categoría de peso de un producto manual sin alterar el resto de sus datos. No se cambió el cálculo del flete, las compras históricas ni el formato del respaldo.

@@ -1,0 +1,34 @@
+INSTRUCCIONES PARA EL AGENTE DE COMPILACIÓN — MERCORA v9
+
+Compila el código fuente de este ZIP en una Mac con Xcode. Primero lee README.md y REVISION_PRECOMPILACION.md.
+
+Identidad y límites:
+- La app visible se llama Mercora. Conserva bundle ID com.reventacuba.ios y proyecto/esquema técnico ReventaCuba.
+- No cambies fórmula comercial, unidades, tarifas, tasas, datos históricos, marca, icono ni workflow de compilación.
+- Conserva los campos nuevos opcionales con valores predeterminados para que respaldos anteriores puedan leerse.
+- No quites animaciones para aparentar optimización. Respeta Reducir movimiento. No afirmes rendimiento tipo Telegram ni 60/120 fps sin medición real.
+- Si hay error de compilación, identifica archivo/línea y haz el cambio mínimo, manteniendo el alcance. No esperes al usuario por errores que puedas corregir. No firmes ni instales.
+
+Desde la carpeta con ReventaCuba.xcodeproj, ejecuta y conserva el log completo:
+
+set -o pipefail
+xcodebuild -version
+DERIVED="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ReventaCuba-DerivedData"
+xcodebuild -project ReventaCuba.xcodeproj -scheme ReventaCuba -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build-iphoneos.log
+
+Si compila, verifica:
+$DERIVED/Build/Products/Release-iphoneos/ReventaCuba.app
+
+Empaqueta el IPA sin firma:
+APP="$DERIVED/Build/Products/Release-iphoneos/ReventaCuba.app"
+test -d "$APP"
+STAGE="$(mktemp -d)"
+mkdir -p "$STAGE/Payload"
+cp -R "$APP" "$STAGE/Payload/ReventaCuba.app"
+IPA="$PWD/Mercora-TrollStore.ipa"
+(cd "$STAGE" && /usr/bin/zip -qry "$IPA" Payload)
+test -s "$IPA"
+
+Entrega Mercora-TrollStore.ipa y build-iphoneos.log. Informa Xcode, comandos, resultado y cualquier corrección. Compilar no significa que la app esté probada en iPhone.
+
+Después de compilar, sigue las secciones de fluidez UI y v9 de REVISION_PRECOMPILACION.md: transiciones de Inicio/Inventario/Compras/Pedidos, tarjeta contextual “Tu siguiente paso” en todas sus ramas (incluido el estado sin CTA “Todo al día por ahora”), progreso y estado de meta mensual alcanzada, franja de estado compartida para guardados y Undo temporal al archivar/restaurar, ajustes de movimiento, paleta con gradiente en Ajustes, costo por pieza/paquete, flete manual y prorrateo, peso personalizado, rango habitual y borrador multiartículo. No reportes pruebas que no ejecutaste. Si hay dispositivos disponibles, mide estabilidad de fotograma, respuesta táctil, scroll, memoria y trabajo del hilo principal en un iPhone antiguo y uno actual con Instruments/Core Animation; anota modelo e iOS. No prometas 120 fps en hardware/pantalla que no lo soporta. La compilación no equivale a prueba de funcionamiento o rendimiento en iPhone.

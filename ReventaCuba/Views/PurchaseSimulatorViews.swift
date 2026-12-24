@@ -1,27 +1,69 @@
 import SwiftUI
 
-private struct DraftLine: Identifiable {
+private struct DraftLine: Identifiable, Codable, Equatable {
     var id = UUID()
     var name = ""
     var price = ""
     var currency = "USD"
-    var quantity = "1" // number of packages/listed units
+    var priceIsPerPiece = false
+    var quantity = "1" // number of selected purchase units
+    var quantityIsPieces = false
     var piecesPerUnit = "1"
     var marketPrice = ""
     var weightTier = ""
+    var customWeightLbPerPiece = ""
+    var manualShippingCUPPerPiece = ""
+
+    enum CodingKeys: String, CodingKey { case id, name, price, currency, priceIsPerPiece, quantity, quantityIsPieces, piecesPerUnit, marketPrice, weightTier, customWeightLbPerPiece, manualShippingCUPPerPiece }
+
+    init() {}
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        price = try c.decodeIfPresent(String.self, forKey: .price) ?? ""
+        currency = try c.decodeIfPresent(String.self, forKey: .currency) ?? "USD"
+        priceIsPerPiece = try c.decodeIfPresent(Bool.self, forKey: .priceIsPerPiece) ?? false
+        quantity = try c.decodeIfPresent(String.self, forKey: .quantity) ?? "1"
+        quantityIsPieces = try c.decodeIfPresent(Bool.self, forKey: .quantityIsPieces) ?? false
+        piecesPerUnit = try c.decodeIfPresent(String.self, forKey: .piecesPerUnit) ?? "1"
+        marketPrice = try c.decodeIfPresent(String.self, forKey: .marketPrice) ?? ""
+        weightTier = try c.decodeIfPresent(String.self, forKey: .weightTier) ?? ""
+        customWeightLbPerPiece = try c.decodeIfPresent(String.self, forKey: .customWeightLbPerPiece) ?? ""
+        manualShippingCUPPerPiece = try c.decodeIfPresent(String.self, forKey: .manualShippingCUPPerPiece) ?? ""
+    }
 
     func item() -> PurchaseItem? {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let priceValue = UIFormat.parse(price), priceValue > 0,
-              let q = Int(quantity), q > 0,
-              let pieces = Int(piecesPerUnit), pieces > 0,
-              let tier = WeightTier(rawValue: weightTier) else { return nil }
+              let enteredPrice = UIFormat.parse(price), enteredPrice > 0,
+              let q = Int(quantity), q > 0 else { return nil }
+        let enteredPieces = quantityIsPieces ? 1 : (Int(piecesPerUnit) ?? 0)
+        guard enteredPieces > 0 else { return nil }
+        let pieces = enteredPieces
+        let packagePrice = priceIsPerPiece ? enteredPrice * Double(pieces) : enteredPrice
+        guard packagePrice.isFinite, packagePrice > 0 else { return nil }
+        let customText = customWeightLbPerPiece.trimmingCharacters(in: .whitespacesAndNewlines)
+        let customWeight = customText.isEmpty ? nil : UIFormat.parse(customText)
+        let tier = weightTier == "custom" ? nil : WeightTier(rawValue: weightTier)
+        guard tier != nil || (customWeight.map { $0.isFinite && $0 > 0 } ?? false) else { return nil }
+        let freightText = manualShippingCUPPerPiece.trimmingCharacters(in: .whitespacesAndNewlines)
+        let manualFreight = freightText.isEmpty ? nil : UIFormat.parse(freightText)
+        guard manualFreight.map({ $0.isFinite && $0 >= 0 }) ?? true else { return nil }
         let observed = marketPrice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : (UIFormat.parse(marketPrice) ?? -1)
-        guard observed >= 0 else { return nil }
-        return PurchaseItem(name: name.trimmingCharacters(in: .whitespacesAndNewlines), price: priceValue,
+        guard observed.isFinite, observed >= 0 else { return nil }
+        return PurchaseItem(name: name.trimmingCharacters(in: .whitespacesAndNewlines), price: packagePrice,
                             currency: currency, qty: q, piecesPerUnit: pieces,
-                            marketPriceCUP: observed, weightTier: tier)
+                            marketPriceCUP: observed, weightTier: tier,
+                            customWeightLbPerPiece: tier == nil ? customWeight : nil,
+                            manualShippingCUPPerPiece: manualFreight)
     }
+}
+
+private struct PurchaseFormDraft: Codable {
+    var purchaseName: String
+    var actualWeight: String
+    var lines: [DraftLine]
+    var manualShippingCUP: String? = nil
 }
 
 private struct PurchaseLineEditor: View {
@@ -29,6 +71,7 @@ private struct PurchaseLineEditor: View {
     let index: Int
     let removable: Bool
     let marketPriceUnit: String
+    let motionEnabled: Bool
     let remove: () -> Void
 
     var body: some View {
@@ -50,19 +93,18 @@ private struct PurchaseLineEditor: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                fieldLabel("NOMBRE DEL PRODUCTO")
+                fieldLabel("Nombre del producto")
                 TextField("Ej. camisa", text: $line.name)
+                    .keyboardType(.default)
             }
 
-            HStack(alignment: .bottom, spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) {
-                    fieldLabel("PRECIO POR PAQUETE / UNIDAD")
+            VStack(alignment: .leading, spacing: 8) {
+                fieldLabel("Costo de compra")
+                HStack(alignment: .center, spacing: 12) {
                     TextField("0.00", text: $line.price)
                         .keyboardType(.decimalPad)
+                        .accessibilityLabel(line.quantityIsPieces || line.priceIsPerPiece ? "Costo de compra por pieza" : "Costo de compra por paquete")
                         .frame(minWidth: 72)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    fieldLabel("MONEDA")
                     Picker("Moneda", selection: $line.currency) {
                         Text("USD").tag("USD")
                         Text("CUP").tag("CUP")
@@ -70,40 +112,60 @@ private struct PurchaseLineEditor: View {
                     .pickerStyle(.segmented)
                     .frame(maxWidth: 150)
                 }
+                if line.quantityIsPieces {
+                    Text("Costo ingresado por pieza")
+                        .font(.caption).foregroundColor(.secondary)
+                        .transition(.opacity)
+                } else {
+                    Picker("El costo es por", selection: $line.priceIsPerPiece) {
+                        Text("Paquete").tag(false)
+                        Text("Pieza").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .transition(.opacity)
+                }
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                fieldLabel("CANTIDAD · PAQUETES")
-                TextField("Cantidad de paquetes", text: $line.quantity)
+                fieldLabel("Cómo compras este producto")
+                Picker("Unidad de compra", selection: $line.quantityIsPieces) {
+                    Text("Paquete").tag(false)
+                    Text("Pieza").tag(true)
+                }
+                .pickerStyle(.segmented)
+                fieldLabel(line.quantityIsPieces ? "Cantidad de piezas" : "Cantidad de paquetes")
+                TextField(line.quantityIsPieces ? "Cantidad de piezas" : "Cantidad de paquetes", text: $line.quantity)
                     .keyboardType(.numberPad)
-                Text("Escribe cuántos paquetes compras; no el número de piezas.")
-                    .font(.caption).foregroundColor(.secondary)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                fieldLabel("PIEZAS DENTRO DE CADA PAQUETE")
-                TextField("1 si es una sola pieza", text: $line.piecesPerUnit)
-                    .keyboardType(.numberPad)
-                Text("Ejemplo: un paquete de 12 pinzas = 12 piezas aquí.")
-                    .font(.caption).foregroundColor(.secondary)
+            if !line.quantityIsPieces {
+                VStack(alignment: .leading, spacing: 6) {
+                    fieldLabel("Piezas por paquete")
+                    TextField("1 si es una sola pieza", text: $line.piecesPerUnit)
+                        .keyboardType(.numberPad)
+                    Text("Ejemplo: un paquete de 12 pinzas = 12 piezas aquí.")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
             if let summary = sellablePiecesSummary {
                 Text(summary)
                     .font(.caption.weight(.medium)).foregroundColor(.secondary)
                     .accessibilityLabel(summary)
+                    .transition(.opacity)
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                fieldLabel("PRECIO LOCAL OBSERVADO · OPCIONAL · POR PIEZA")
+                fieldLabel("Precio local observado · opcional")
                 TextField("CUP por \(marketPriceUnit)", text: $line.marketPrice)
                     .keyboardType(.decimalPad)
-                Text("Ese será el precio de cada pieza (por ejemplo, 650 CUP por pinza).")
+                Text("Ejemplo: 650 CUP por pieza.")
                     .font(.caption).foregroundColor(.secondary)
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                fieldLabel("PESO ESTIMADO POR PIEZA · lb")
+                fieldLabel("Peso estimado por pieza · lb")
                 HStack {
                     Text("Categoría")
                         .foregroundColor(.secondary)
@@ -113,11 +175,30 @@ private struct PurchaseLineEditor: View {
                         ForEach(WeightTier.allCases) { tier in
                             Text(tier.rawValue == "Normal" ? "Normal · mediano" : tier.rawValue).tag(tier.rawValue)
                         }
+                        Text("Personalizado").tag("custom")
                     }
                     .pickerStyle(.menu)
                 }
+                if line.weightTier == "custom" {
+                    TextField("Peso personalizado por pieza · lb", text: $line.customWeightLbPerPiece)
+                        .keyboardType(.decimalPad)
+                    Text("Usa una referencia de la guía o del envío; no hace falta pesar cada artículo.")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                fieldLabel("Flete manual por pieza · opcional · CUP")
+                TextField("Vacío = reparto automático", text: $line.manualShippingCUPPerPiece)
+                    .keyboardType(.decimalPad)
+                Text("Si escribes un valor, Mercora lo usa para esta línea y reparte el resto del flete entre las demás por peso.")
+                    .font(.caption).foregroundColor(.secondary)
             }
         }
+        .onChange(of: line.quantityIsPieces) { selected in
+            if selected { line.priceIsPerPiece = true }
+        }
+        .animation(motionEnabled ? AppMotion.subtle : nil, value: line.quantityIsPieces)
         .textInputAutocapitalization(.sentences)
         .padding(16)
         .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 16))
@@ -127,14 +208,17 @@ private struct PurchaseLineEditor: View {
     }
 
     private var sellablePiecesSummary: String? {
-        guard let packages = Int(line.quantity), packages > 0,
-              let piecesPerPackage = Int(line.piecesPerUnit), piecesPerPackage > 0 else { return nil }
-        let (pieces, overflow) = packages.multipliedReportingOverflow(by: piecesPerPackage)
+        guard let quantity = Int(line.quantity), quantity > 0 else { return nil }
+        if line.quantityIsPieces {
+            return "\(quantity) \(quantity == 1 ? "pieza comprada" : "piezas compradas")"
+        }
+        guard let piecesPerPackage = Int(line.piecesPerUnit), piecesPerPackage > 0 else { return nil }
+        let (pieces, overflow) = quantity.multipliedReportingOverflow(by: piecesPerPackage)
         guard !overflow else { return "La cantidad total de piezas excede el límite permitido." }
-        let packageWord = packages == 1 ? "paquete" : "paquetes"
+        let packageWord = quantity == 1 ? "paquete" : "paquetes"
         let piecesWord = piecesPerPackage == 1 ? "pieza" : "piezas"
         let sellableWord = pieces == 1 ? "pieza vendible" : "piezas vendibles"
-        return "\(packages) \(packageWord) × \(piecesPerPackage) \(piecesWord) = \(pieces) \(sellableWord)"
+        return "\(quantity) \(packageWord) × \(piecesPerPackage) \(piecesWord) = \(pieces) \(sellableWord)"
     }
 
     private func fieldLabel(_ title: String) -> some View {
@@ -151,21 +235,29 @@ struct PurchaseFormView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var purchaseName = ""
     @State private var actualWeight = ""
+    @State private var manualShipping = ""
     @State private var lines = [DraftLine()]
+    @State private var restoredDraft = false
+
+    private let draftKey = "mercora.purchase-form.draft.v1"
 
     var body: some View {
         NavigationView {
             Form {
                 Section("Paquete") {
-                    TextField("Nombre de la compra", text: $purchaseName)
-                    TextField("Peso REAL del paquete (lb) · opcional", text: $actualWeight).keyboardType(.decimalPad)
+                    TextField("Nombre de la compra", text: $purchaseName).keyboardType(.default)
+                    TextField("Peso real/facturable del paquete (lb) · opcional", text: $actualWeight).keyboardType(.decimalPad)
                     if !actualWeightValid { Text("El peso real debe ser mayor que cero; si no lo sabes, déjalo vacío.").font(.caption).foregroundColor(.orange) }
-                    Text("Si lo sabes, el peso real en lb se usa para el flete total. Si no, se estima: lb por pieza × piezas por paquete × paquetes.").font(.footnote).foregroundColor(.secondary)
+                    TextField("Flete total del paquete (CUP) · opcional", text: $manualShipping).keyboardType(.decimalPad)
+                    if !manualShippingValid { Text("El flete manual debe ser un número igual o mayor que cero.").font(.caption).foregroundColor(.orange) }
+                    Text("Si ingresas el flete en CUP, reemplaza la estimación monetaria. Si no, se calcula con el peso real o con la suma estimada por pieza.").font(.footnote).foregroundColor(.secondary)
+                    Label(restoredDraft ? "Borrador recuperado. Tus cambios se guardan automáticamente en este iPhone." : "El borrador se guarda automáticamente en este iPhone.", systemImage: "checkmark.circle")
+                        .font(.footnote).foregroundColor(.secondary)
                 }
                 Section("Artículos del paquete") {
                     ForEach(lines) { line in
                         let index = lines.firstIndex(where: { $0.id == line.id }) ?? 0
-                        PurchaseLineEditor(line: binding(for: line.id), index: index, removable: lines.count > 1, marketPriceUnit: "pieza") {
+                        PurchaseLineEditor(line: binding(for: line.id), index: index, removable: lines.count > 1, marketPriceUnit: "pieza", motionEnabled: !reduceMotion && store.data.config.effects) {
                             AppMotion.perform(!reduceMotion && store.data.config.effects) { lines.removeAll { $0.id == line.id } }
                         }
                         if index < lines.count - 1 { Divider() }
@@ -174,7 +266,7 @@ struct PurchaseFormView: View {
                 }
                 Section {
                     if !store.data.config.weightEstimates.complete {
-                        Label("Antes debes configurar los pesos orientativos de las categorías en Ajustes.", systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                        Label("Configura Ligero/Normal/Pesado en Ajustes o escribe un peso personalizado en cada producto.", systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange)
                     }
                     ErrorBanner()
                 }
@@ -182,8 +274,33 @@ struct PurchaseFormView: View {
             .keyboardDismissToolbar()
             .navigationTitle("Nueva compra")
             .navigationBarItems(leading: Button("Cancelar") { dismiss() }, trailing: Button("Guardar") { save() }.disabled(!canSave))
+            .onAppear(perform: restoreDraft)
+            .onChange(of: purchaseName) { _ in persistDraft() }
+            .onChange(of: actualWeight) { _ in persistDraft() }
+            .onChange(of: manualShipping) { _ in persistDraft() }
+            .onChange(of: lines) { _ in persistDraft() }
         }.navigationViewStyle(.stack)
     }
+    private func restoreDraft() {
+        guard let bytes = UserDefaults.standard.data(forKey: draftKey),
+              let draft = try? JSONDecoder().decode(PurchaseFormDraft.self, from: bytes) else { return }
+        purchaseName = draft.purchaseName
+        actualWeight = draft.actualWeight
+        manualShipping = draft.manualShippingCUP ?? ""
+        lines = draft.lines.isEmpty ? [DraftLine()] : draft.lines
+        restoredDraft = true
+    }
+
+    private func persistDraft() {
+        let draft = PurchaseFormDraft(purchaseName: purchaseName, actualWeight: actualWeight, lines: lines, manualShippingCUP: manualShipping)
+        guard let bytes = try? JSONEncoder().encode(draft) else { return }
+        UserDefaults.standard.set(bytes, forKey: draftKey)
+    }
+
+    private func clearDraft() {
+        UserDefaults.standard.removeObject(forKey: draftKey)
+    }
+
     private func binding(for id: UUID) -> Binding<DraftLine> {
         guard let index = lines.firstIndex(where: { $0.id == id }) else { return .constant(DraftLine()) }
         return $lines[index]
@@ -193,21 +310,27 @@ struct PurchaseFormView: View {
     private var actualWeightValid: Bool {
         actualWeight.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (UIFormat.parse(actualWeight).map { $0.isFinite && $0 > 0 } ?? false)
     }
+    private var manualShippingValid: Bool {
+        manualShipping.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (UIFormat.parse(manualShipping).map { $0.isFinite && $0 >= 0 } ?? false)
+    }
     private var canSave: Bool {
         !purchaseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && validLines.count == lines.count &&
-            store.data.config.weightEstimates.complete && actualWeightValid
+            actualWeightValid && manualShippingValid
     }
     private func save() {
         let trimmed = actualWeight.trimmingCharacters(in: .whitespacesAndNewlines)
         let packageWeight = trimmed.isEmpty ? nil : UIFormat.parse(trimmed)
-        guard actualWeightValid else { return }
+        let freightText = manualShipping.trimmingCharacters(in: .whitespacesAndNewlines)
+        let manualFreight = freightText.isEmpty ? nil : UIFormat.parse(freightText)
+        guard actualWeightValid, manualShippingValid else { return }
         var saved = false
         AppMotion.perform(!reduceMotion && store.data.config.effects) {
             saved = store.addPurchase(name: purchaseName.trimmingCharacters(in: .whitespacesAndNewlines),
-                                      packageWeightLb: packageWeight, items: validLines)
+                                      packageWeightLb: packageWeight, items: validLines, manualShippingCUP: manualFreight)
         }
         if saved {
-            AppFeedback.confirm(effectsEnabled: store.data.config.effects, soundEnabled: store.data.config.sound)
+            clearDraft()
+            AppFeedback.confirm(hapticsEnabled: store.data.config.haptics, soundEnabled: store.data.config.sound)
             dismiss()
         }
     }
@@ -220,19 +343,28 @@ struct SimulatorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var lines = [DraftLine()]
     @State private var targetProfit = ""
+    @State private var actualWeight = ""
+    @State private var manualShipping = ""
 
     var body: some View {
         NavigationView {
             Form {
                 Section {
-                    Text("Indica cuántos paquetes compras y cuántas piezas trae cada uno. El costo y el punto de equilibrio se calculan por pieza, porque las vendes individualmente.").font(.footnote).foregroundColor(.secondary)
-                    Text("El costo del paquete se divide entre sus piezas. El flete usa lb por pieza × piezas por paquete × paquetes, y también se reparte entre las piezas.").font(.footnote).foregroundColor(.secondary)
+                    Text("Puedes ingresar el costo por paquete o por pieza. Mercora convierte los importes a costo por pieza para que puedas comparar con el precio de venta.").font(.footnote).foregroundColor(.secondary)
+                    Text("El peso total suma las piezas de todos los productos. El flete estimado se reparte por peso; también puedes ingresar el flete completo o corregir el flete por pieza.").font(.footnote).foregroundColor(.secondary)
                     Text("Los pesos son estimaciones tuyas, no mediciones. Sin precio de venta por pieza, no se puede calcular ganancia o pérdida.").font(.footnote).foregroundColor(.secondary)
+                }
+                Section("Paquete completo") {
+                    TextField("Peso facturable/real del paquete (lb) · opcional", text: $actualWeight).keyboardType(.decimalPad)
+                    if !simulatorActualWeightValid { Text("El peso debe ser mayor que cero o dejarse vacío.").font(.caption).foregroundColor(.orange) }
+                    TextField("Flete total manual del paquete (CUP) · opcional", text: $manualShipping).keyboardType(.decimalPad)
+                    if !simulatorManualShippingValid { Text("El flete debe ser igual o mayor que cero.").font(.caption).foregroundColor(.orange) }
+                    Text("Si escribes un flete manual, sustituye el costo estimado por libra. El total se reparte por peso entre productos; puedes ajustar el flete por pieza en cada línea.").font(.footnote).foregroundColor(.secondary)
                 }
                 Section("Productos a simular") {
                     ForEach(lines) { line in
                         let index = lines.firstIndex(where: { $0.id == line.id }) ?? 0
-                        PurchaseLineEditor(line: binding(for: line.id), index: index, removable: lines.count > 1, marketPriceUnit: "pieza") {
+                        PurchaseLineEditor(line: binding(for: line.id), index: index, removable: lines.count > 1, marketPriceUnit: "pieza", motionEnabled: !reduceMotion && store.data.config.effects) {
                             AppMotion.perform(!reduceMotion && store.data.config.effects) { lines.removeAll { $0.id == line.id } }
                         }
                         if index < lines.count - 1 { Divider() }
@@ -245,10 +377,9 @@ struct SimulatorView: View {
                 }
                 Section {
                     if !store.data.config.weightEstimates.complete {
-                        Label("Configura estimaciones para ligero, normal y pesado en Ajustes antes de simular.", systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange)
-                    } else {
-                        resultView
+                        Label("Completa las categorías en Ajustes o usa Peso personalizado para cada producto.", systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange)
                     }
+                    resultView
                     ErrorBanner()
                 }
             }
@@ -267,16 +398,48 @@ struct SimulatorView: View {
         let trimmed = targetProfit.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty || (UIFormat.parse(trimmed).map { $0.isFinite && $0 >= 0 } ?? false)
     }
+    private var simulatorActualWeightValid: Bool {
+        let value = actualWeight.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty || (UIFormat.parse(value).map { $0.isFinite && $0 > 0 } ?? false)
+    }
+    private var simulatorManualShippingValid: Bool {
+        let value = manualShipping.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty || (UIFormat.parse(value).map { $0.isFinite && $0 >= 0 } ?? false)
+    }
+    private var actualPackageWeightValue: Double? {
+        let value = actualWeight.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : UIFormat.parse(value)
+    }
+    private var manualShippingValue: Double? {
+        let value = manualShipping.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : UIFormat.parse(value)
+    }
+    private var simulationCalculationError: String? {
+        guard let items = parsedItems else { return nil }
+        do {
+            _ = try BusinessRules.calculate(items: items, actualPackageWeightLb: actualPackageWeightValue,
+                                            config: store.data.config, manualShippingCUP: manualShippingValue)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
 
     @ViewBuilder private var resultView: some View {
-        if !targetProfitValid {
+        if !simulatorActualWeightValid || !simulatorManualShippingValid {
+            Text("Corrige el peso o el flete del paquete para ver el cálculo.").font(.footnote).foregroundColor(.orange)
+        } else if !targetProfitValid {
             Text("Corrige la meta para ver el cálculo completo.").font(.footnote).foregroundColor(.orange)
-        } else if let items = parsedItems, let result = try? BusinessRules.calculate(items: items, actualPackageWeightLb: nil, config: store.data.config) {
+        } else if let items = parsedItems, let result = try? BusinessRules.calculate(items: items,
+                                                                                   actualPackageWeightLb: actualPackageWeightValue,
+                                                                                   config: store.data.config,
+                                                                                   manualShippingCUP: manualShippingValue) {
             VStack(alignment: .leading, spacing: 12) {
                 let totalSellablePieces = items.reduce(0.0) { $0 + Double($1.qty) * Double($1.piecesPerUnit) }
-                KeyValueRow(title: "Peso estimado del envío", value: "\(UIFormat.number(result.shippingWeightLb, digits: 4)) lb")
-                if preferences.mode == .advanced && result.shippingWeightLb > 1.5 {
-                    Text("El estimado supera 1.5 lb, por encima de tu rango habitual. Revisa peso por pieza, piezas por paquete y cantidad; no se bloquea el cálculo.")
+                KeyValueRow(title: actualPackageWeightValue == nil ? "Peso estimado del paquete completo" : "Peso real/facturable del paquete",
+                            value: "\(UIFormat.number(result.shippingWeightLb, digits: 4)) lb")
+                if actualPackageWeightValue == nil && (result.shippingWeightLb < store.data.config.usualShippingMinLb || result.shippingWeightLb > store.data.config.usualShippingMaxLb) {
+                    Text("Este peso queda fuera de tu rango habitual de \(UIFormat.number(store.data.config.usualShippingMinLb, digits: 2))–\(UIFormat.number(store.data.config.usualShippingMaxLb, digits: 2)) lb. Revisa las categorías, cantidades o piezas por paquete; el cálculo no se altera ni se bloquea.")
                         .font(.footnote).foregroundColor(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -286,7 +449,7 @@ struct SimulatorView: View {
                     Text("Flete = peso × tarifa por libra × tasa de cambio")
                         .font(.caption).foregroundColor(.secondary)
                 }
-                KeyValueRow(title: "Flete total estimado", value: UIFormat.cup(result.shippingCUP))
+                KeyValueRow(title: manualShippingValue == nil ? "Flete total estimado" : "Flete total manual", value: UIFormat.cup(result.shippingCUP))
                 KeyValueRow(title: "Piezas vendibles en el lote", value: UIFormat.number(totalSellablePieces, digits: 0))
                 KeyValueRow(title: "Costo total del lote", value: UIFormat.cup(result.totalCUP))
                 Text("El costo por pieza se muestra redondeado; los totales usan el cálculo completo.")
@@ -302,7 +465,7 @@ struct SimulatorView: View {
                     let lineTotalCost = packageCost * Double(item.qty)
                     let unitProfit = item.marketPriceCUP - costPerPiece
                     let lotProfit = unitProfit * Double(piecesInLot)
-                    let pieceWeightLb = item.weightTier.flatMap { store.data.config.weightEstimates.pounds(for: $0) } ?? 0
+                    let pieceWeightLb = item.customWeightLbPerPiece ?? item.weightTier.flatMap { store.data.config.weightEstimates.pounds(for: $0) } ?? 0
                     let packageWeightLb = pieceWeightLb * Double(item.piecesPerUnit)
                     let resultColor: Color = unitProfit < -0.005 ? .red : (unitProfit > 0.005 ? .green : .secondary)
                     VStack(alignment: .leading, spacing: 8) {
@@ -355,8 +518,10 @@ struct SimulatorView: View {
                     if maxMerchandiseSpend < 0 { Text("Con estos precios y envío, la meta no se alcanza ni comprando los artículos gratis.").font(.caption).foregroundColor(.orange) }
                 }
             }
+        } else if let error = simulationCalculationError {
+            Text(error).font(.footnote).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
         } else {
-            Text("Completa nombre, costo por paquete, cantidad, piezas por paquete y categoría de peso para ver el costo por pieza.").font(.footnote).foregroundColor(.secondary)
+            Text("Completa nombre, costo por pieza o paquete, cantidades y una categoría de peso o peso personalizado para ver el costo puesto por pieza.").font(.footnote).foregroundColor(.secondary)
         }
     }
 

@@ -28,7 +28,7 @@ struct RootTabs: View {
                     StartupLoadingView()
                 } else {
                     TabView(selection: $selectedTab) {
-                        DeferredView { HomeView { selectedTab = 2 } }
+                        DeferredView { HomeView(openInventory: { selectedTab = 2 }, openTab: { selectedTab = $0 }) }
                             .tabItem { Label("Inicio", systemImage: "house") }.tag(0)
                         DeferredView { PurchasesView() }
                             .tabItem { Label("Compras", systemImage: "shippingbox") }.tag(1)
@@ -50,7 +50,8 @@ struct RootTabs: View {
         }
         .tint(preferences.palette.color)
         .preferredColorScheme(preferences.appearance.colorScheme)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.38), value: preferences.palette)
+        .animation(reduceMotion || !store.data.config.effects ? nil : .easeInOut(duration: 0.38), value: preferences.palette)
+        .animation(reduceMotion || !store.data.config.effects ? nil : .easeOut(duration: 0.18), value: store.isLoading)
     }
 }
 
@@ -236,7 +237,7 @@ enum AccentPalette: String, CaseIterable, Identifiable {
         case .forest: return Color(red: 23.0/255.0, green: 104.0/255.0, blue: 95.0/255.0)
         case .ocean: return Color(red: 72.0/255.0, green: 101.0/255.0, blue: 201.0/255.0)
         case .berry: return Color(red: 160.0/255.0, green: 76.0/255.0, blue: 131.0/255.0)
-        case .amber: return Color(red: 167.0/255.0, green: 109.0/255.0, blue: 24.0/255.0)
+        case .amber: return Color(red: 160.0/255.0, green: 100.0/255.0, blue: 20.0/255.0)
         }
     }
 }
@@ -272,6 +273,44 @@ enum AppMotion {
 
     static func perform(_ enabled: Bool, _ changes: () -> Void) {
         withAnimation(enabled ? standard : nil, changes)
+    }
+}
+
+/// A shared, anchored status strip for confirmations and reversible actions.
+/// It avoids floating toast bubbles and keeps success feedback in the app's accent palette.
+struct AppStatusNotice: View {
+    let message: String
+    let symbol: String
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
+    var actionHint: String? = nil
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundColor(AppTheme.accent)
+                .accessibilityHidden(true)
+            Text(message)
+                .font(.footnote.weight(.medium))
+                .foregroundColor(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.updatesFrequently)
+            Spacer(minLength: 0)
+            if let title = actionTitle, let perform = action {
+                Button(title, action: perform)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(AppTheme.accent)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityHint(actionHint ?? "")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemBackground))
+        .overlay(alignment: .top) { Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.7) }
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -328,8 +367,8 @@ enum AppSound {
 
 @MainActor
 enum AppFeedback {
-    static func confirm(effectsEnabled: Bool, soundEnabled: Bool) {
-        if effectsEnabled {
+    static func confirm(hapticsEnabled: Bool, soundEnabled: Bool) {
+        if hapticsEnabled {
             let generator = UIImpactFeedbackGenerator(style: .light)
             generator.prepare()
             generator.impactOccurred(intensity: 0.45)
@@ -439,15 +478,62 @@ struct ErrorBanner: View {
 
 struct HomeView: View {
     let openInventory: () -> Void
+    let openTab: (Int) -> Void
 
     private enum Destination: String, Identifiable {
         case purchase, product, order, simulator
         var id: String { rawValue }
     }
 
+    private enum NextStep {
+        case restoreData, addProduct, receivePurchase, updateLocalPrice, collectBalance, allSet
+
+        var title: String {
+            switch self {
+            case .restoreData: return "Revisa tus datos locales"
+            case .addProduct: return "Registra tu primer producto"
+            case .receivePurchase: return "Actualiza una compra recibida"
+            case .updateLocalPrice: return "Anota un precio local observado"
+            case .collectBalance: return "Revisa pedidos por cobrar"
+            case .allSet: return "Todo al día por ahora"
+            }
+        }
+        var detail: String {
+            switch self {
+            case .restoreData: return "Los registros están protegidos. Importa un respaldo válido desde Ajustes antes de guardar cambios."
+            case .addProduct: return "Empieza con un producto real; puedes completar la información poco a poco."
+            case .receivePurchase: return "Si el paquete ya llegó, márcalo como recibido para actualizar su disponibilidad."
+            case .updateLocalPrice: return "Tus observaciones ayudan a comparar el precio local con el costo; Mercora no lo inventa."
+            case .collectBalance: return "Consulta los saldos pendientes de tus pedidos registrados."
+            case .allSet: return "Tus registros no muestran compras en camino ni saldos pendientes. Vuelve cuando tengas un nuevo movimiento que anotar."
+            }
+        }
+        var actionTitle: String? {
+            switch self {
+            case .restoreData: return "Abrir Ajustes"
+            case .addProduct: return "Añadir producto"
+            case .receivePurchase: return "Ver Compras"
+            case .updateLocalPrice: return "Abrir Inventario"
+            case .collectBalance: return "Ver Pedidos"
+            case .allSet: return nil
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .restoreData: return "arrow.down.doc"
+            case .addProduct: return "plus.square"
+            case .receivePurchase: return "shippingbox"
+            case .updateLocalPrice: return "tag"
+            case .collectBalance: return "doc.text.magnifyingglass"
+            case .allSet: return "checkmark.seal.fill"
+            }
+        }
+    }
+
     @EnvironmentObject var store: BusinessStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var destination: Destination?
+    @State private var hasRevealedContent = false
 
     private var salesSummary: (total: Double, month: Double) {
         let month = String(DateStamp.today.prefix(7))
@@ -475,6 +561,7 @@ struct HomeView: View {
 
     var body: some View {
         let profits = salesSummary
+        let currentStep = nextStep
         let stock = stockSummary
         let capital = invested
         let outstanding = receivable
@@ -497,10 +584,10 @@ struct HomeView: View {
                     .accessibilityLabel("Ganancia bruta registrada, \(UIFormat.cup(profits.total)). Este mes, \(UIFormat.cup(profits.month)). No incluye otros gastos.")
 
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        MetricCard(title: "Capital en stock", value: UIFormat.cup(capital))
-                        MetricCard(title: "Piezas disponibles", value: "\(stock.available)")
-                        MetricCard(title: "Por cobrar", value: UIFormat.cup(outstanding))
-                        MetricCard(title: "Reservadas", value: "\(stock.reserved)")
+                        MetricCard(title: "Capital en stock", value: UIFormat.cup(capital), motionEnabled: motionEnabled, entranceDelay: 0.02)
+                        MetricCard(title: "Piezas disponibles", value: "\(stock.available)", motionEnabled: motionEnabled, entranceDelay: 0.07)
+                        MetricCard(title: "Por cobrar", value: UIFormat.cup(outstanding), motionEnabled: motionEnabled, entranceDelay: 0.12)
+                        MetricCard(title: "Reservadas", value: "\(stock.reserved)", motionEnabled: motionEnabled, entranceDelay: 0.17)
                     }
                     .animation(reduceMotion || !store.data.config.effects ? nil : AppMotion.subtle, value: stock.available)
                     .animation(reduceMotion || !store.data.config.effects ? nil : AppMotion.subtle, value: outstanding)
@@ -516,23 +603,32 @@ struct HomeView: View {
                             ProgressView(value: min(1, max(0, profits.month / store.data.config.goal)))
                                 .tint(AppTheme.accent)
                                 .animation(reduceMotion || !store.data.config.effects ? nil : AppMotion.standard, value: profits.month)
+                            if profits.month >= store.data.config.goal {
+                                Label("Meta mensual alcanzada", systemImage: "checkmark.seal.fill")
+                                    .font(.subheadline.weight(.semibold)).foregroundColor(.green)
+                                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                            } else {
+                                Text("Restan \(UIFormat.cup(max(0, store.data.config.goal - profits.month))) según tus registros.")
+                                    .font(.caption).foregroundColor(.secondary)
+                                    .transition(.opacity)
+                            }
                             Text("\(UIFormat.cup(profits.month)) de \(UIFormat.cup(store.data.config.goal))")
                                 .font(.caption).foregroundColor(.secondary)
                         }
                         .padding(14).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
                         .transition(.opacity.combined(with: .move(edge: .top)))
+                        .animation(motionEnabled ? AppMotion.subtle : nil, value: profits.month >= store.data.config.goal)
                     }
 
-                    VStack(alignment: .leading, spacing: 9) {
-                        Label("Asesor del negocio", systemImage: store.protectedLoadFailure ? "exclamationmark.triangle.fill" : "lightbulb")
-                            .font(.headline).foregroundColor(store.protectedLoadFailure ? .orange : AppTheme.accent)
-                        Text(adviceText).font(.subheadline)
-                        Text("Basado solo en tus registros; confirma los precios locales antes de decidir.")
-                            .font(.caption).foregroundColor(.secondary)
-                    }
-                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-                    .accessibilityElement(children: .combine)
+                    HomeNextStepCard(
+                        title: currentStep.title,
+                        detail: currentStep.detail,
+                        actionTitle: currentStep.actionTitle,
+                        symbol: currentStep.symbol,
+                        tint: store.protectedLoadFailure ? .orange : (currentStep.actionTitle == nil ? .green : AppTheme.accent),
+                        motionEnabled: motionEnabled,
+                        action: performNextStep
+                    )
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Acciones rápidas").font(.headline)
@@ -550,6 +646,16 @@ struct HomeView: View {
                     .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
                 }
                 .padding()
+                .opacity(hasRevealedContent ? 1 : 0)
+                .offset(y: hasRevealedContent || !motionEnabled ? 0 : 8)
+                .onAppear {
+                    guard !hasRevealedContent else { return }
+                    if motionEnabled {
+                        withAnimation(.easeOut(duration: 0.28)) { hasRevealedContent = true }
+                    } else {
+                        hasRevealedContent = true
+                    }
+                }
             }
             .background(Color(.systemBackground).ignoresSafeArea())
             .navigationTitle("Mercora")
@@ -569,12 +675,102 @@ struct HomeView: View {
         AppMotion.perform(!reduceMotion && store.data.config.effects) { self.destination = destination }
     }
 
-    private var adviceText: String {
-        if store.protectedLoadFailure { return "Los datos locales están protegidos porque no se pudieron leer. Importa una copia válida antes de guardar." }
-        if store.data.products.isEmpty { return "Aún no hay productos registrados. Empieza anotando compras y precios locales observados." }
-        if store.data.products.contains(where: { $0.marketPriceCUP <= 0 }) { return "Hay productos sin precio local observado. La app no inventará ese dato; registra lo que veas en tu mercado." }
-        if store.data.products.contains(where: { $0.marketPriceUpdatedAt.isEmpty }) { return "Hay precios antiguos o importados sin fecha; confirma si siguen vigentes." }
-        return "Revisa ventas y existencias con frecuencia. Las recomendaciones no predicen la demanda futura."
+    private var nextStep: NextStep {
+        let activeProducts = store.data.products.filter { !$0.archived }
+        if store.protectedLoadFailure { return .restoreData }
+        if activeProducts.isEmpty { return .addProduct }
+        if store.data.purchases.contains(where: { $0.status != "recibida" }) { return .receivePurchase }
+        if activeProducts.contains(where: { $0.marketPriceCUP <= 0 }) { return .updateLocalPrice }
+        if store.data.orders.contains(where: { !["cancelado", "entregado"].contains($0.status) && $0.balance > 0 }) {
+            return .collectBalance
+        }
+        return .allSet
+    }
+
+    private func performNextStep() {
+        switch nextStep {
+        case .restoreData: openTab(4)
+        case .addProduct: open(.product)
+        case .receivePurchase: openTab(1)
+        case .updateLocalPrice: openInventory()
+        case .collectBalance: openTab(3)
+        case .allSet: break
+        }
+    }
+}
+
+private struct HomeNextStepCard: View {
+    let title: String
+    let detail: String
+    let actionTitle: String?
+    let symbol: String
+    let tint: Color
+    let motionEnabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: symbol)
+                    .accessibilityHidden(true)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundColor(tint)
+                    .frame(width: 46, height: 46)
+                    .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .id(symbol)
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(actionTitle == nil ? "ESTADO ACTUAL" : "TU SIGUIENTE PASO")
+                        .font(.caption2.weight(.bold)).tracking(1.0).foregroundColor(.secondary)
+                    Text(title)
+                        .font(.headline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .id(title)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+                Spacer(minLength: 0)
+            }
+            Text(detail)
+                .font(.subheadline).foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .id(detail)
+                .transition(.opacity)
+            if let actionTitle = actionTitle {
+                Text("Sugerencia opcional, basada en tus registros locales.")
+                    .font(.caption).foregroundColor(.secondary)
+                Button(action: action) {
+                    HStack {
+                        Text(actionTitle)
+                        Spacer()
+                        Image(systemName: "arrow.right").accessibilityHidden(true)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .id(actionTitle)
+                    .transition(.opacity)
+                }
+                .buttonStyle(InteractiveButtonStyle(enabled: motionEnabled))
+                .accessibilityHint("Abre la pantalla relacionada con este paso. Puedes ignorarlo y seguir usando Mercora.")
+            }
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 19, style: .continuous)
+                .fill(AppTheme.surface)
+                .overlay(alignment: .topTrailing) {
+                    Circle()
+                        .fill(LinearGradient(colors: [tint.opacity(0.16), tint.opacity(0.01)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 150, height: 150)
+                        .offset(x: 62, y: -85)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+        }
+        .overlay(RoundedRectangle(cornerRadius: 19, style: .continuous).stroke(tint.opacity(0.12), lineWidth: 1))
+        .animation(motionEnabled ? AppMotion.subtle : nil, value: title)
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -659,12 +855,37 @@ struct InteractiveButtonStyle: ButtonStyle {
 struct MetricCard: View {
     let title: String
     let value: String
+    let motionEnabled: Bool
+    let entranceDelay: Double
+    @State private var hasEntered = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(title.uppercased()).font(.caption2.weight(.bold)).foregroundColor(.secondary)
-            Text(value).font(.headline.weight(.bold)).minimumScaleFactor(0.7).lineLimit(2)
-        }.frame(maxWidth: .infinity, minHeight: 72, alignment: .leading).padding(12)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 15))
+            Text(value)
+                .id(value)
+                .font(.headline.weight(.bold))
+                .minimumScaleFactor(0.7)
+                .lineLimit(2)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .animation(motionEnabled ? AppMotion.subtle : nil, value: value)
+        }
+        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+        .padding(12)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 15))
+        .opacity(hasEntered || !motionEnabled ? 1 : 0)
+        .offset(y: hasEntered || !motionEnabled ? 0 : 7)
+        .scaleEffect(hasEntered || !motionEnabled ? 1 : 0.985)
+        .onAppear {
+            guard !hasEntered else { return }
+            if motionEnabled {
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.88).delay(entranceDelay)) {
+                    hasEntered = true
+                }
+            } else {
+                hasEntered = true
+            }
+        }
     }
 }
 
@@ -691,6 +912,8 @@ struct PurchasesView: View {
     @State private var showAdd = false
     @State private var searchText = ""
 
+    private var motionEnabled: Bool { !reduceMotion && store.data.config.effects }
+
     private var filteredPurchases: [Purchase] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return store.data.purchases }
@@ -703,7 +926,7 @@ struct PurchasesView: View {
     private func markReceived(_ purchaseID: String) {
         var saved = false
         AppMotion.perform(!reduceMotion && store.data.config.effects) { saved = store.markPurchaseReceived(purchaseID) }
-        if saved { AppFeedback.confirm(effectsEnabled: store.data.config.effects, soundEnabled: store.data.config.sound) }
+        if saved { AppFeedback.confirm(hapticsEnabled: store.data.config.haptics, soundEnabled: store.data.config.sound) }
     }
 
     var body: some View {
@@ -745,12 +968,20 @@ struct PurchasesView: View {
                                 .tint(.green)
                         }
                     }
+                    .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                 }
             }
             .listStyle(.insetGrouped)
+            .animation(motionEnabled ? AppMotion.subtle : nil, value: visiblePurchases.map(\.id))
+            .animation(motionEnabled ? AppMotion.subtle : nil, value: visiblePurchases.map(\.status))
             .searchable(text: $searchText, prompt: "Compra o artículo")
             .navigationTitle("Compras")
-            .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button { showAdd = true } label: { Label("Nueva", systemImage: "plus") } } }
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button { AppMotion.perform(motionEnabled) { showAdd = true } } label: { Label("Nueva", systemImage: "plus") }
+                        .buttonStyle(InteractiveButtonStyle(enabled: motionEnabled))
+                }
+            }
             .sheet(isPresented: $showAdd) { PurchaseFormView() }
         }.navigationViewStyle(.stack)
     }

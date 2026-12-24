@@ -108,15 +108,17 @@ final class BusinessStore: ObservableObject {
         commit { data in change(&data.config) }
     }
 
-    func addPurchase(name: String, packageWeightLb: Double?, items: [PurchaseItem]) -> Bool {
+    func addPurchase(name: String, packageWeightLb: Double?, items: [PurchaseItem], manualShippingCUP: Double? = nil) -> Bool {
         commit { state in
-            let calc = try BusinessRules.calculate(items: items, actualPackageWeightLb: packageWeightLb, config: state.config)
+            let calc = try BusinessRules.calculate(items: items, actualPackageWeightLb: packageWeightLb,
+                                                  config: state.config, manualShippingCUP: manualShippingCUP)
             let purchase = Purchase(name: name, weightLb: calc.shippingWeightLb,
                                     weightIsEstimate: packageWeightLb == nil, exchangeRate: state.config.rate,
                                     taxPerLb: state.config.taxPerLb, items: items,
                                     totalValueCUP: calc.merchandiseCUP.roundedCents,
                                     totalShippingCUP: calc.shippingCUP.roundedCents,
-                                    totalCostCUP: calc.totalCUP.roundedCents)
+                                    totalCostCUP: calc.totalCUP.roundedCents,
+                                    shippingIsManual: manualShippingCUP != nil || items.contains { $0.manualShippingCUPPerPiece != nil })
             state.purchases.insert(purchase, at: 0)
             for index in items.indices {
                 let item = items[index]
@@ -128,7 +130,8 @@ final class BusinessStore: ObservableObject {
                                       marketPriceCUP: item.marketPriceCUP,
                                       suggestedPriceCUP: BusinessRules.suggestedPrice(pieceCost, category: category),
                                       qty: pieceCount, arrived: false, purchaseId: purchase.id,
-                                      weightTier: item.weightTier, piecesPerUnit: item.piecesPerUnit)
+                                      weightTier: item.weightTier, piecesPerUnit: item.piecesPerUnit,
+                                      customWeightLbPerPiece: item.customWeightLbPerPiece)
                 if item.marketPriceCUP <= 0 { product.marketPriceSource = "missing" }
                 state.products.insert(product, at: 0)
             }
@@ -143,10 +146,11 @@ final class BusinessStore: ObservableObject {
         }
     }
 
-    func addProduct(name: String, category: String, cost: Double, quantity: Int, piecesPerUnit: Int = 1, marketPrice: Double, tier: WeightTier?) -> Bool {
+    func addProduct(name: String, category: String, cost: Double, quantity: Int, piecesPerUnit: Int = 1, marketPrice: Double, tier: WeightTier?, customWeightLbPerPiece: Double? = nil) -> Bool {
         commit { state in
             guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, cost > 0, quantity > 0, piecesPerUnit > 0,
-                  cost.isFinite, marketPrice.isFinite, marketPrice >= 0 else {
+                  cost.isFinite, marketPrice.isFinite, marketPrice >= 0,
+                  customWeightLbPerPiece.map({ $0.isFinite && $0 > 0 }) ?? true else {
                 throw BusinessRuleError.invalid("Revisa nombre, costo, cantidad y precio local.")
             }
             let pieceCount = try BusinessRules.multipliedCount(quantity, by: piecesPerUnit)
@@ -154,7 +158,8 @@ final class BusinessStore: ObservableObject {
             state.products.insert(Product(name: name.trimmingCharacters(in: .whitespacesAndNewlines), category: category,
                                           costCUP: pieceCost, marketPriceCUP: marketPrice,
                                           suggestedPriceCUP: BusinessRules.suggestedPrice(pieceCost, category: category), qty: pieceCount,
-                                          arrived: true, weightTier: tier, piecesPerUnit: piecesPerUnit), at: 0)
+                                          arrived: true, weightTier: tier, piecesPerUnit: piecesPerUnit,
+                                          customWeightLbPerPiece: customWeightLbPerPiece), at: 0)
         }
     }
 
@@ -169,7 +174,8 @@ final class BusinessStore: ObservableObject {
         }
     }
 
-    func updateProduct(productID: String, quantity: Int? = nil, weightTier: WeightTier? = nil, clearWeightTier: Bool = false, piecesPerUnit: Int? = nil) -> Bool {
+    func updateProduct(productID: String, quantity: Int? = nil, weightTier: WeightTier? = nil, clearWeightTier: Bool = false,
+                       piecesPerUnit: Int? = nil, customWeightLbPerPiece: Double? = nil, clearCustomWeight: Bool = false) -> Bool {
         commit { state in
             guard let i = state.products.firstIndex(where: { $0.id == productID }) else { throw BusinessRuleError.missingProduct }
             if let count = piecesPerUnit {
@@ -183,12 +189,47 @@ final class BusinessStore: ObservableObject {
             }
             if let tier = weightTier { state.products[i].weightTier = tier }
             else if clearWeightTier { state.products[i].weightTier = nil }
+            if let custom = customWeightLbPerPiece {
+                guard custom.isFinite, custom > 0 else { throw BusinessRuleError.invalid("El peso personalizado debe ser mayor que cero.") }
+                state.products[i].customWeightLbPerPiece = custom
+                state.products[i].weightTier = nil
+            } else if clearCustomWeight {
+                state.products[i].customWeightLbPerPiece = nil
+            }
+        }
+    }
+
+    func archiveProduct(productID: String, archived: Bool) -> Bool {
+        commit { state in
+            guard let i = state.products.firstIndex(where: { $0.id == productID }) else { throw BusinessRuleError.missingProduct }
+            state.products[i].archived = archived
+        }
+    }
+
+    func canPermanentlyDeleteProduct(productID: String) -> Bool {
+        guard let product = data.products.first(where: { $0.id == productID }) else { return false }
+        let hasLinkedSale = product.sold > 0 || data.sales.contains { $0.productId == productID }
+        let hasLinkedOrder = data.orders.contains { $0.productId == productID }
+        return product.arrived && !hasLinkedSale && !hasLinkedOrder
+    }
+
+    func permanentlyDeleteProduct(productID: String) -> Bool {
+        commit { state in
+            guard let i = state.products.firstIndex(where: { $0.id == productID }) else { throw BusinessRuleError.missingProduct }
+            let product = state.products[i]
+            let hasLinkedSale = product.sold > 0 || state.sales.contains { $0.productId == productID }
+            let hasLinkedOrder = state.orders.contains { $0.productId == productID }
+            guard product.arrived && !hasLinkedSale && !hasLinkedOrder else {
+                throw BusinessRuleError.invalid("Este producto tiene movimientos o una compra en camino. Archívalo para conservar su historial.")
+            }
+            state.products.remove(at: i)
         }
     }
 
     func recordSale(productID: String, quantity: Int, unitPrice: Double) -> Bool {
         commit { state in
             guard let i = state.products.firstIndex(where: { $0.id == productID }) else { throw BusinessRuleError.missingProduct }
+            guard !state.products[i].archived else { throw BusinessRuleError.invalid("Este producto está archivado. Restáuralo antes de registrar una venta.") }
             guard state.products[i].arrived else { throw BusinessRuleError.invalid("La compra todavía no ha llegado.") }
             guard quantity > 0, unitPrice.isFinite, unitPrice > 0,
                   BusinessRules.available(product: state.products[i], orders: state.orders) >= quantity else {
@@ -209,6 +250,7 @@ final class BusinessStore: ObservableObject {
     func createOrder(client: String, productID: String, quantity: Int, price: Double, deposit: Double) -> Bool {
         commit { state in
             guard let p = state.products.first(where: { $0.id == productID }) else { throw BusinessRuleError.missingProduct }
+            guard !p.archived else { throw BusinessRuleError.invalid("Este producto está archivado. Restáuralo antes de crear un pedido.") }
             guard p.arrived else { throw BusinessRuleError.invalid("El producto todavía no ha llegado.") }
             guard !client.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   quantity > 0, price.isFinite, price > 0, deposit.isFinite, deposit >= 0 else {
