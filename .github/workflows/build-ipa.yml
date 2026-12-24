@@ -1,0 +1,58 @@
+name: Build iOS IPA for TrollStore
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    # Standard GitHub-hosted macOS runner; public repositories qualify for free standard-runner use.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build device app without Apple Developer signing
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project ReventaCuba.xcodeproj \
+            -scheme ReventaCuba \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package app as an IPA for TrollStore
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/ReventaCuba.app"
+          test -d "$APP"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$APP" "$RUNNER_TEMP/ipa/Payload/ReventaCuba.app"
+          (cd "$RUNNER_TEMP/ipa" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/ReventaCuba-TrollStore.ipa" Payload)
+          test -s "$GITHUB_WORKSPACE/ReventaCuba-TrollStore.ipa"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ReventaCuba-TrollStore-IPA
+          path: ReventaCuba-TrollStore.ipa
+          if-no-files-found: error
+          retention-days: 7
