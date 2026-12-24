@@ -99,7 +99,7 @@ final class BusinessStore: ObservableObject {
                                       marketPriceCUP: item.marketPriceCUP,
                                       suggestedPriceCUP: BusinessRules.suggestedPrice(calc.itemUnitCosts[index], category: category),
                                       qty: item.qty, arrived: false, purchaseId: purchase.id,
-                                      weightTier: item.weightTier)
+                                      weightTier: item.weightTier, piecesPerUnit: item.piecesPerUnit)
                 if item.marketPriceCUP <= 0 { product.marketPriceSource = "missing" }
                 state.products.insert(product, at: 0)
             }
@@ -114,16 +114,16 @@ final class BusinessStore: ObservableObject {
         }
     }
 
-    func addProduct(name: String, category: String, cost: Double, quantity: Int, marketPrice: Double, tier: WeightTier?) -> Bool {
+    func addProduct(name: String, category: String, cost: Double, quantity: Int, piecesPerUnit: Int = 1, marketPrice: Double, tier: WeightTier?) -> Bool {
         commit { state in
-            guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, cost > 0, quantity > 0,
+            guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, cost > 0, quantity > 0, piecesPerUnit > 0,
                   cost.isFinite, marketPrice.isFinite, marketPrice >= 0 else {
                 throw BusinessRuleError.invalid("Revisa nombre, costo, cantidad y precio local.")
             }
             state.products.insert(Product(name: name.trimmingCharacters(in: .whitespacesAndNewlines), category: category,
                                           costCUP: cost, marketPriceCUP: marketPrice,
                                           suggestedPriceCUP: BusinessRules.suggestedPrice(cost, category: category), qty: quantity,
-                                          arrived: true, weightTier: tier), at: 0)
+                                          arrived: true, weightTier: tier, piecesPerUnit: piecesPerUnit), at: 0)
         }
     }
 
@@ -138,9 +138,13 @@ final class BusinessStore: ObservableObject {
         }
     }
 
-    func updateProduct(productID: String, quantity: Int? = nil, weightTier: WeightTier? = nil, clearWeightTier: Bool = false) -> Bool {
+    func updateProduct(productID: String, quantity: Int? = nil, weightTier: WeightTier? = nil, clearWeightTier: Bool = false, piecesPerUnit: Int? = nil) -> Bool {
         commit { state in
             guard let i = state.products.firstIndex(where: { $0.id == productID }) else { throw BusinessRuleError.missingProduct }
+            if let count = piecesPerUnit {
+                guard count > 0 else { throw BusinessRuleError.invalid("Las piezas por paquete deben ser mayores que cero.") }
+                state.products[i].piecesPerUnit = count
+            }
             if let q = quantity {
                 let minimum = state.products[i].sold + BusinessRules.reserved(productID: productID, orders: state.orders)
                 guard q >= minimum else { throw BusinessRuleError.invalid("La existencia no puede quedar por debajo de las unidades vendidas y reservadas.") }

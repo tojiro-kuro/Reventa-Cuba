@@ -5,7 +5,8 @@ private struct DraftLine: Identifiable {
     var name = ""
     var price = ""
     var currency = "USD"
-    var quantity = "1"
+    var quantity = "1" // number of packages/listed units
+    var piecesPerUnit = "1"
     var marketPrice = ""
     var weightTier = ""
 
@@ -13,11 +14,13 @@ private struct DraftLine: Identifiable {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let priceValue = UIFormat.parse(price), priceValue > 0,
               let q = Int(quantity), q > 0,
+              let pieces = Int(piecesPerUnit), pieces > 0,
               let tier = WeightTier(rawValue: weightTier) else { return nil }
         let observed = marketPrice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : (UIFormat.parse(marketPrice) ?? -1)
         guard observed >= 0 else { return nil }
         return PurchaseItem(name: name.trimmingCharacters(in: .whitespacesAndNewlines), price: priceValue,
-                            currency: currency, qty: q, marketPriceCUP: observed, weightTier: tier)
+                            currency: currency, qty: q, piecesPerUnit: pieces,
+                            marketPriceCUP: observed, weightTier: tier)
     }
 }
 
@@ -28,27 +31,90 @@ private struct PurchaseLineEditor: View {
     let remove: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Producto \(index + 1)").font(.headline)
-                Spacer()
-                if removable { Button(role: .destructive, action: remove) { Image(systemName: "trash") } }
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center) {
+                Text("Producto \(index + 1)")
+                    .font(.headline)
+                Spacer(minLength: 8)
+                if removable {
+                    Button(role: .destructive, action: remove) {
+                        Label("Eliminar", systemImage: "trash")
+                            .labelStyle(.iconOnly)
+                    }
+                    .accessibilityLabel("Eliminar producto \(index + 1)")
+                }
             }
-            TextField("Nombre", text: $line.name)
-            HStack {
-                TextField("Precio por unidad", text: $line.price).keyboardType(.decimalPad)
-                Picker("Moneda", selection: $line.currency) { Text("USD").tag("USD"); Text("CUP").tag("CUP") }.pickerStyle(.segmented).frame(maxWidth: 130)
+
+            VStack(alignment: .leading, spacing: 6) {
+                fieldLabel("NOMBRE DEL PRODUCTO")
+                TextField("Ej. camisa", text: $line.name)
             }
-            TextField("Cantidad de unidades", text: $line.quantity).keyboardType(.numberPad)
-            TextField("Precio local observado por unidad (opcional)", text: $line.marketPrice).keyboardType(.decimalPad)
-            Picker("Peso estimado por unidad", selection: $line.weightTier) {
-                Text("Seleccionar categoría").tag("")
-                ForEach(WeightTier.allCases) { tier in Text(tier.rawValue).tag(tier.rawValue) }
+
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    fieldLabel("PRECIO POR PAQUETE / UNIDAD")
+                    TextField("0.00", text: $line.price)
+                        .keyboardType(.decimalPad)
+                        .frame(minWidth: 72)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    fieldLabel("MONEDA")
+                    Picker("Moneda", selection: $line.currency) {
+                        Text("USD").tag("USD")
+                        Text("CUP").tag("CUP")
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 150)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                fieldLabel("CANTIDAD · PAQUETES")
+                TextField("Cantidad de paquetes", text: $line.quantity)
+                    .keyboardType(.numberPad)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                fieldLabel("PIEZAS DENTRO DE CADA PAQUETE")
+                TextField("1 si es una sola pieza", text: $line.piecesPerUnit)
+                    .keyboardType(.numberPad)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                fieldLabel("PRECIO LOCAL OBSERVADO · OPCIONAL")
+                TextField("CUP por paquete", text: $line.marketPrice)
+                    .keyboardType(.decimalPad)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                fieldLabel("PESO ESTIMADO POR PIEZA · lb")
+                HStack {
+                    Text("Categoría")
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Picker("Categoría de peso", selection: $line.weightTier) {
+                        Text("Elegir").tag("")
+                        ForEach(WeightTier.allCases) { tier in
+                            Text(tier.rawValue == "Normal" ? "Normal · mediano" : tier.rawValue).tag(tier.rawValue)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
             }
         }
         .textInputAutocapitalization(.sentences)
-        .padding(.vertical, 5)
+        .padding(16)
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.06), lineWidth: 1))
+        .padding(.vertical, 7)
         .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
+    }
+
+    private func fieldLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundColor(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -65,9 +131,9 @@ struct PurchaseFormView: View {
             Form {
                 Section("Paquete") {
                     TextField("Nombre de la compra", text: $purchaseName)
-                    TextField("Peso REAL del paquete en lb (opcional)", text: $actualWeight).keyboardType(.decimalPad)
+                    TextField("Peso REAL del paquete (lb) · opcional", text: $actualWeight).keyboardType(.decimalPad)
                     if !actualWeightValid { Text("El peso real debe ser mayor que cero; si no lo sabes, déjalo vacío.").font(.caption).foregroundColor(.orange) }
-                    Text("Si lo sabes, se usa para calcular el flete total. Si no, se estima sumando el peso por unidad de cada producto × cantidad.").font(.footnote).foregroundColor(.secondary)
+                    Text("Si lo sabes, el peso real en lb se usa para el flete total. Si no, se estima: lb por pieza × piezas por paquete × paquetes.").font(.footnote).foregroundColor(.secondary)
                 }
                 Section("Artículos del paquete") {
                     ForEach(lines) { line in
@@ -131,8 +197,8 @@ struct SimulatorView: View {
         NavigationView {
             Form {
                 Section {
-                    Text("Simula el paquete completo. El flete se calcula por libra y se distribuye por el peso estimado de cada unidad y su cantidad.").font(.footnote).foregroundColor(.secondary)
-                    Text("Las categorías son estimaciones tuyas, no pesos medidos. No se usa un precio de mercado inventado.").font(.footnote).foregroundColor(.secondary)
+                    Text("Cantidad significa paquetes. Indica cuántas piezas trae cada paquete; el peso por pieza (lb) se multiplica por piezas y paquetes.").font(.footnote).foregroundColor(.secondary)
+                    Text("Los pesos son estimaciones tuyas, no mediciones. Sin precio local observado, no inventamos uno.").font(.footnote).foregroundColor(.secondary)
                 }
                 Section("Productos a simular") {
                     ForEach(lines) { line in
@@ -177,24 +243,54 @@ struct SimulatorView: View {
         if !targetProfitValid {
             Text("Corrige la meta para ver el cálculo completo.").font(.footnote).foregroundColor(.orange)
         } else if let items = parsedItems, let result = try? BusinessRules.calculate(items: items, actualPackageWeightLb: nil, config: store.data.config) {
-            VStack(alignment: .leading, spacing: 10) {
-                KeyValueRow(title: "Peso estimado del paquete", value: "\(UIFormat.number(result.estimatedWeightLb)) lb")
-                KeyValueRow(title: "Envío estimado", value: UIFormat.cup(result.shippingCUP))
-                KeyValueRow(title: "Costo total estimado", value: UIFormat.cup(result.totalCUP))
+            VStack(alignment: .leading, spacing: 12) {
+                KeyValueRow(title: "Peso estimado del envío", value: "\(UIFormat.number(result.shippingWeightLb, digits: 4)) lb")
+                if result.shippingWeightLb > 1.5 {
+                    Text("El estimado supera 1.5 lb, por encima de tu rango habitual. Revisa peso por pieza, piezas por paquete y cantidad; no se bloquea el cálculo.")
+                        .font(.footnote).foregroundColor(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                KeyValueRow(title: "Tarifa configurada", value: "\(UIFormat.number(store.data.config.taxPerLb)) USD/lb")
+                KeyValueRow(title: "Tasa configurada", value: "\(UIFormat.number(store.data.config.rate, digits: 0)) CUP/USD")
+                Text("Flete = \(UIFormat.number(result.shippingWeightLb, digits: 4)) lb × \(UIFormat.number(store.data.config.taxPerLb)) USD/lb × \(UIFormat.number(store.data.config.rate, digits: 0)) CUP/USD = \(UIFormat.cup(result.shippingCUP))")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                KeyValueRow(title: "Flete total estimado del envío", value: UIFormat.cup(result.shippingCUP))
+                KeyValueRow(title: "Costo total del lote", value: UIFormat.cup(result.totalCUP))
                 ForEach(items.indices, id: \.self) { index in
                     let item = items[index]
                     let cost = result.itemUnitCosts[index]
-                    let totalMarket = item.marketPriceCUP > 0 ? item.marketPriceCUP * Double(item.qty) : 0
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("\(item.name) ×\(item.qty)").font(.subheadline.weight(.semibold))
-                        Text("Costo/u \(UIFormat.cup(cost)) · Equilibrio: \(UIFormat.cup(cost))").font(.caption).foregroundColor(.secondary)
+                    let articlePackageCUP = BusinessRules.lineValue(price: item.price, currency: item.currency,
+                                                                    rate: store.data.config.rate, quantity: 1)
+                    let freightPackageCUP = result.itemShippingShares[index] / Double(max(1, item.qty))
+                    let unitProfit = item.marketPriceCUP - cost
+                    let lotProfit = unitProfit * Double(item.qty)
+                    let outcome = unitProfit < -0.005 ? "Pérdida" : (unitProfit > 0.005 ? "Ganancia" : "En equilibrio")
+                    let pieceWeightLb = item.weightTier.flatMap { store.data.config.weightEstimates.pounds(for: $0) } ?? 0
+                    let packageWeightLb = pieceWeightLb * Double(item.piecesPerUnit)
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("\(item.name) · \(item.qty) paquete(s)").font(.subheadline.weight(.semibold))
+                        KeyValueRow(title: "Peso estimado por pieza", value: "\(UIFormat.number(pieceWeightLb, digits: 4)) lb")
+                        KeyValueRow(title: "Piezas dentro de cada paquete", value: "\(item.piecesPerUnit)")
+                        KeyValueRow(title: "Peso estimado por paquete", value: "\(UIFormat.number(packageWeightLb, digits: 4)) lb")
+                        KeyValueRow(title: "Costo del producto / paquete", value: UIFormat.cup(articlePackageCUP))
+                        KeyValueRow(title: "Flete asignado / paquete", value: UIFormat.cup(freightPackageCUP))
+                        KeyValueRow(title: "Costo total y punto de equilibrio / paquete", value: UIFormat.cup(cost))
                         if item.marketPriceCUP > 0 {
-                            Text("Ganancia estimada del lote: \(UIFormat.cup(totalMarket - cost * Double(item.qty))) · \(BusinessRules.verdict(cost: cost, market: item.marketPriceCUP))")
-                                .font(.caption)
+                            KeyValueRow(title: "Precio local observado / paquete", value: UIFormat.cup(item.marketPriceCUP))
+                            Text("\(outcome): \(UIFormat.cup(unitProfit)) por paquete · \(UIFormat.cup(lotProfit)) por lote · \(BusinessRules.verdict(cost: cost, market: item.marketPriceCUP))")
+                                .font(.caption.weight(.medium))
+                                .foregroundColor(unitProfit < -0.005 ? .red : (unitProfit > 0.005 ? .green : .secondary))
+                                .fixedSize(horizontal: false, vertical: true)
                         } else {
-                            Text("Falta precio local observado: se muestra el costo, no un veredicto de rentabilidad.").font(.caption).foregroundColor(.orange)
+                            Text("Falta precio local observado; se muestra costo y punto de equilibrio, no un precio de mercado inventado.")
+                                .font(.caption).foregroundColor(.orange)
                         }
-                    }.padding(.vertical, 5)
+                    }
+                    .padding(12)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.vertical, 3)
                 }
                 if items.allSatisfy({ $0.marketPriceCUP > 0 }) {
                     let revenue = items.reduce(0.0) { $0 + $1.marketPriceCUP * Double($1.qty) }
@@ -202,14 +298,15 @@ struct SimulatorView: View {
                     let target = max(0, UIFormat.parse(targetProfit) ?? 0)
                     let maxMerchandiseSpend = revenue - result.shippingCUP - target
                     Divider()
-                    KeyValueRow(title: "Ganancia estimada del paquete", value: UIFormat.cup(profit))
+                    KeyValueRow(title: "Resultado estimado del lote", value: UIFormat.cup(profit))
+                        .foregroundColor(profit < -0.005 ? .red : (profit > 0.005 ? .green : .secondary))
                     let maxTitle = target > 0 ? "Costo máximo de artículos para la meta" : "Costo máximo para no perder"
                     KeyValueRow(title: maxTitle, value: UIFormat.cup(max(0, maxMerchandiseSpend)))
                     if maxMerchandiseSpend < 0 { Text("Con estos precios y envío, la meta no se alcanza ni comprando los artículos gratis.").font(.caption).foregroundColor(.orange) }
                 }
             }
         } else {
-            Text("Completa nombre, precio, cantidad y categoría de peso para ver el cálculo.").font(.footnote).foregroundColor(.secondary)
+            Text("Completa nombre, precio por paquete, paquetes, piezas por paquete y categoría por pieza para ver el cálculo.").font(.footnote).foregroundColor(.secondary)
         }
     }
 

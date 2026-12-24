@@ -7,9 +7,9 @@ Proyecto nativo para iOS 15 o posterior, pensado para compilarse en GitHub Actio
 - Interfaz nativa SwiftUI en español con Inicio, Compras, Inventario, Pedidos y Ajustes; sigue la apariencia clara/oscura del sistema y usa gestos de deslizamiento nativos para acciones frecuentes.
 - Al iniciar, la lectura y validación del respaldo local se realizan en segundo plano; se presenta un indicador accesible mientras los datos terminan de cargar, en lugar de bloquear la interfaz. Los accesos rápidos evitan materiales translúcidos y desenfoques costosos para favorecer la respuesta en dispositivos antiguos.
 - Persistencia JSON local protegida contra reemplazar silenciosamente un archivo que no se pueda leer.
-- Importar/exportar respaldo JSON usando Archivos; mantiene los campos principales compatibles con los respaldos Android existentes. La importación reemplaza los datos del teléfono solo tras confirmación.
+- Importar/exportar respaldo JSON usando Archivos; mantiene los campos principales compatibles con los respaldos Android existentes. En respaldos anteriores sin piezas por paquete, el nuevo campo se interpreta como 1. La importación reemplaza los datos del teléfono solo tras confirmación.
 - Simulador y compras admiten varios productos, cantidades, categorías de peso y distribución del flete por peso estimado.
-- **No se inventan valores para ligero/normal/pesado.** Configúralos en Ajustes antes de calcular compras o simulaciones. En una compra real, el peso medido del paquete es opcional; si se introduce, determina el total del flete y las categorías estimadas distribuyen ese costo entre artículos.
+- **Los pesos se expresan en libras (lb).** Categorías precargadas y editables por pieza: ligero 0.003 lb, normal 0.010 lb y pesado 0.030 lb. Son referencias orientativas, no mediciones. Precio y cantidad representan paquetes; se indica el número de piezas dentro de cada paquete. Peso estimado = lb por pieza × piezas por paquete × paquetes comprados. Si el total estimado pasa de 1.5 lb —por encima de tu rango habitual— el simulador avisa para revisar los datos, pero no altera ni bloquea el cálculo.
 - Si falta precio local observado, muestra costos/punto de equilibrio, pero no afirma conocer el precio de mercado.
 - Las compras importadas sin desglose nuevo se marcan como históricas; sus costos guardados en Inventario no se recalculan.
 - `/.github/workflows/build-ipa.yml` compila el proyecto para iPhone y empaqueta un IPA sin firma de Apple para TrollStore.
@@ -30,20 +30,15 @@ Esta revisión se preparó como un solo lote, no como compilaciones por cada ret
 
 - Todas las pantallas con formularios tienen un botón **Listo** para cerrar el teclado numérico/decimal.
 - Inicio ofrece accesos directos a compra, producto, pedido, simulador e inventario/venta; las listas de compras, inventario y pedidos tienen búsqueda y estados vacíos claros.
-- El resaltado de los accesos rápidos aparece en el punto exacto del toque y sigue el dedo durante la presión; cambios de estado nacen desde su borde contextual. Se añadieron transiciones y feedback moderados, respetando **Reducir movimiento**; los editores de artículos conservan identidad estable al insertar o borrar filas. Compras, pedidos e inventario incluyen atajos por deslizamiento. En Ajustes se pueden apagar animaciones/vibración ligera y habilitar por separado un tono breve de confirmación (apagado por defecto).
+- El resaltado de los accesos rápidos aparece en el punto exacto del toque y sigue el dedo durante la presión; cambios de estado nacen desde su borde contextual. Se añadieron transiciones y feedback moderados, respetando **Reducir movimiento**; los editores conservan identidad estable al editar filas.
+- El acento de acciones usa azul de sistema; verde queda reservado para estados positivos. El editor de productos del simulador agrupa y etiqueta campos con espacio adicional, admite texto grande y mantiene diseño claro/oscuro.
+- Las vistas de pestañas se difieren hasta que SwiftUI las necesita para reducir trabajo inicial. El tiempo real de arranque aún debe medirse en el iPhone; no se declara resuelto el bloqueo hasta esa prueba.
+- Compras, pedidos e inventario incluyen atajos por deslizamiento. En Ajustes se pueden apagar animaciones/vibración ligera y habilitar por separado un tono breve de confirmación (apagado por defecto).
 - El resumen de ventas y de reservas evita varios recorridos repetidos por las colecciones en la misma pantalla.
 - Los formularios validan entradas antes de guardar (incluidos peso real, meta, precio local y anticipo), explican errores y no cierran la pantalla si una operación no se guardó.
 - Se puede quitar la categoría de peso de un producto manual sin alterar el resto de sus datos. No se cambió el cálculo del flete, las compras históricas ni el formato del respaldo.
 
-`REVISION_PRECOMPILACION.md` contiene una lista de pruebas para ejecutar después de la compilación. La validación de esta actualización se ejecuta con GitHub Actions (runner estándar `macos-latest`); compilar en Actions **no** equivale a haber probado la app en el iPhone.
-
-## Descargar el IPA en Windows 10 y pasarlo al iPhone (TrollStore)
-
-1. En el repositorio, abre la pestaña **Actions** y entra en la ejecución **Build iOS IPA for TrollStore** terminada en verde (✓).
-2. En **Artifacts**, descarga `ReventaCuba-TrollStore-IPA`. GitHub entrega un `.zip`; descomprímelo en Windows 10 con el Explorador (clic derecho → Extraer todo) y quédate con `ReventaCuba-TrollStore.ipa`.
-3. Transfiere ese `.ipa` al iPhone de forma que quede en la app **Archivos** (por ejemplo: súbelo a tu Google Drive desde Windows y descárgalo en el iPhone a Archivos → «En mi iPhone», o pásalo por cable con iTunes/Finder de Apple Devices). **No** intentes abrirlo desde el visor de Drive: primero descárgalo a Archivos.
-4. En el iPhone, abre **TrollStore** → **Apps** → **+** (o comparte el `.ipa` desde Archivos → Compartir → TrollStore) y elige `ReventaCuba-TrollStore.ipa` para instalarlo. TrollStore lo firma localmente al instalar; no necesitas firma paga de Apple ni cuenta de desarrollador.
-5. Abre **Reventa Cuba** desde el inicio. Antes de simular o guardar compras nuevas, ve a **Ajustes** y configura tus propios valores de ligero/normal/pesado (no vienen inventados) y la tarifa por libra.
+`REVISION_PRECOMPILACION.md` contiene una lista de pruebas para ejecutar después de la primera compilación. **Este lote todavía no se ha compilado en Xcode ni se ha probado en el iPhone.**
 
 ## Requisitos y limitaciones
 
@@ -61,4 +56,3 @@ Esta revisión se preparó como un solo lote, no como compilaciones por cada ret
 - `ReventaCuba/Views/` — pantallas SwiftUI.
 - `.github/workflows/build-ipa.yml` — compilación macOS y empaquetado IPA.
 - `ANDROID_BACKLOG.md` — correcciones aprobadas para retomar después en la APK.
-- `REVISION_PRECOMPILACION.md` — lista de pruebas manuales tras compilar.

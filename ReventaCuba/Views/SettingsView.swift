@@ -46,13 +46,14 @@ struct SettingsView: View {
                     TextField("Tasa: CUP por 1 USD", text: $rate).keyboardType(.decimalPad)
                     Text("Guardada: \(store.data.config.rateUpdatedAt)").font(.caption).foregroundColor(.secondary)
                     TextField("Tarifa de envío por libra (USD/lb)", text: $tax).keyboardType(.decimalPad)
+                    Text("Usa la tarifa real de tu agencia en USD/lb. El cálculo es peso × tarifa × tasa CUP/USD. Si no la cambiaste, 4.5 es solo el valor inicial editable, no una tarifa verificada.").font(.footnote).foregroundColor(.secondary)
                     Button("Guardar tasa y tarifa") { AppMotion.perform(!reduceMotion && store.data.config.effects) { saveMainSettings() } }
                 }
-                Section("Pesos estimados por unidad") {
-                    Text("Estos valores los defines tú. Son estimaciones, no pesos comprobados. Una vez configurados, la cantidad multiplica el peso de una unidad.").font(.footnote).foregroundColor(.secondary)
-                    TextField("Ligero · libras por unidad", text: $light).keyboardType(.decimalPad)
-                    TextField("Normal · libras por unidad", text: $normal).keyboardType(.decimalPad)
-                    TextField("Pesado · libras por unidad", text: $heavy).keyboardType(.decimalPad)
+                Section("Peso estimado por pieza (lb)") {
+                    Text("Valores iniciales editables por pieza: Ligero 0.003 lb, Normal/mediano 0.010 lb y Pesado 0.030 lb. Son referencias orientativas, no pesos medidos. Elige ligero para una pieza pequeña, normal para una pieza intermedia y pesado para una pieza más grande o densa. En un set de 10 pinzas pequeñas, por ejemplo, clasifica una pinza y escribe 10 en piezas por paquete.").font(.footnote).foregroundColor(.secondary)
+                    TextField("Ligero · lb por pieza", text: $light).keyboardType(.decimalPad)
+                    TextField("Normal / mediano · lb por pieza", text: $normal).keyboardType(.decimalPad)
+                    TextField("Pesado · lb por pieza", text: $heavy).keyboardType(.decimalPad)
                     Button("Guardar estimaciones de peso") { AppMotion.perform(!reduceMotion && store.data.config.effects) { saveWeights() } }
                     if !store.data.config.weightEstimates.complete {
                         Text("Falta completar las tres categorías para usar el cálculo de flete por producto.").font(.caption).foregroundColor(.orange)
@@ -120,9 +121,9 @@ struct SettingsView: View {
         rate = UIFormat.number(store.data.config.rate)
         tax = UIFormat.number(store.data.config.taxPerLb)
         goal = UIFormat.number(store.data.config.goal)
-        light = store.data.config.weightEstimates.lightLb.map { UIFormat.number($0) } ?? ""
-        normal = store.data.config.weightEstimates.normalLb.map { UIFormat.number($0) } ?? ""
-        heavy = store.data.config.weightEstimates.heavyLb.map { UIFormat.number($0) } ?? ""
+        light = store.data.config.weightEstimates.lightLb.map { UIFormat.number($0, digits: 4) } ?? ""
+        normal = store.data.config.weightEstimates.normalLb.map { UIFormat.number($0, digits: 4) } ?? ""
+        heavy = store.data.config.weightEstimates.heavyLb.map { UIFormat.number($0, digits: 4) } ?? ""
     }
     private func saveMainSettings() {
         guard let r = UIFormat.parse(rate), r.isFinite, r > 0,
@@ -134,15 +135,20 @@ struct SettingsView: View {
         localMessage = nil
     }
     private func saveWeights() {
-        guard let l = UIFormat.parse(light), l.isFinite, l > 0,
-              let n = UIFormat.parse(normal), n.isFinite, n > 0,
-              let h = UIFormat.parse(heavy), h.isFinite, h > 0,
-              l < n, n < h else {
-            localMessage = "Ingresa tres pesos mayores que cero y en orden: ligero < normal < pesado."
+        guard let enteredLight = UIFormat.parse(light), enteredLight.isFinite, enteredLight > 0,
+              let enteredNormal = UIFormat.parse(normal), enteredNormal.isFinite, enteredNormal > 0,
+              let enteredHeavy = UIFormat.parse(heavy), enteredHeavy.isFinite, enteredHeavy > 0 else {
+            localMessage = "Ingresa pesos mayores que cero para ligero, normal y pesado."
+            return
+        }
+        guard enteredLight < enteredNormal, enteredNormal < enteredHeavy else {
+            localMessage = "Ordena las estimaciones de menor a mayor: ligero < normal < pesado."
             return
         }
         _ = store.updateConfig { config in
-            config.weightEstimates.lightLb = l; config.weightEstimates.normalLb = n; config.weightEstimates.heavyLb = h
+            config.weightEstimates.lightLb = enteredLight
+            config.weightEstimates.normalLb = enteredNormal
+            config.weightEstimates.heavyLb = enteredHeavy
         }
         localMessage = nil
     }

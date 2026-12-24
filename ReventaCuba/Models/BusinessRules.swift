@@ -10,7 +10,7 @@ enum BusinessRuleError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalid(let message): return message
-        case .weightsNotConfigured: return "Configura primero el peso estimado por unidad para ligero, normal y pesado en Ajustes. No se inventará un peso automáticamente."
+        case .weightsNotConfigured: return "Configura en Ajustes el peso estimado en lb por pieza para ligero, normal y pesado. Son referencias editables, no pesos medidos."
         case .missingProduct: return "No se encontró el producto asociado."
         case .notEnoughStock: return "No hay unidades disponibles suficientes."
         case .protectedData: return "Los datos existentes no se pudieron leer. Importa un respaldo válido antes de guardar."
@@ -60,14 +60,14 @@ enum BusinessRules {
         var lineWeights: [Double] = []
         var lineValues: [Double] = []
         for item in items {
-            guard item.price > 0, item.price.isFinite, item.qty > 0 else {
-                throw BusinessRuleError.invalid("Cada producto necesita precio y cantidad válidos.")
+            guard item.price > 0, item.price.isFinite, item.qty > 0, item.piecesPerUnit > 0 else {
+                throw BusinessRuleError.invalid("Cada producto necesita precio, paquetes y piezas por paquete válidos.")
             }
             guard let tier = item.weightTier, let eachLb = config.weightEstimates.pounds(for: tier), eachLb > 0 else {
-                throw BusinessRuleError.invalid("Selecciona ligero, normal o pesado para cada producto.")
+                throw BusinessRuleError.invalid("Selecciona ligero, normal/mediano o pesado por pieza para cada producto.")
             }
             let value = lineValue(price: item.price, currency: item.currency, rate: exchangeRate, quantity: item.qty)
-            let weight = eachLb * Double(item.qty)
+            let weight = eachLb * Double(item.piecesPerUnit) * Double(item.qty)
             guard value.isFinite, weight.isFinite, weight > 0 else { throw BusinessRuleError.invalid("No se pudo calcular el peso o costo de un producto.") }
             totalMerchandise += value
             lineValues.append(value)
@@ -108,11 +108,15 @@ enum BusinessRules {
     }
     static func verdict(cost: Double, market: Double) -> String {
         guard cost > 0, market > 0, cost.isFinite, market.isFinite else { return "Falta precio local" }
-        let ratio = (market - cost) / max(1, cost)
-        if ratio >= 0.50 { return "Muy rentable según los datos" }
-        if ratio >= 0.25 { return "Rentable según los datos" }
-        if ratio >= 0.10 { return "Ajustado" }
-        return "No rentable con esos datos"
+        let difference = market - cost
+        if difference < -0.005 { return "Pérdida: venta menor que el costo" }
+        if abs(difference) <= 0.005 { return "Punto de equilibrio" }
+        // These bands are return on cost (profit / cost), not margin on sale price.
+        let returnOnCost = difference / cost
+        if returnOnCost >= 0.50 { return "Ganancia ≥50% del costo" }
+        if returnOnCost >= 0.25 { return "Ganancia 25–49% del costo" }
+        if returnOnCost >= 0.10 { return "Ganancia 10–24% del costo" }
+        return "Ganancia positiva <10% del costo"
     }
     static func reservationsByProduct(orders: [BusinessOrder]) -> [String: Int] {
         orders.reduce(into: [String: Int]()) { counts, order in

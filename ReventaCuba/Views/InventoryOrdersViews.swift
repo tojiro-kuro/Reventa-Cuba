@@ -27,6 +27,7 @@ struct InventoryView: View {
                 ForEach(visibleProducts) { p in
                     let reserved = reservationCounts[p.id, default: 0]
                     let available = BusinessRules.availableStock(quantity: p.qty, sold: p.sold, reserved: reserved)
+                    let availableUnitName = p.piecesPerUnit > 1 ? "paquetes" : "unidades"
                     Button { selectedProduct = p } label: {
                         VStack(alignment: .leading, spacing: 5) {
                             HStack {
@@ -37,9 +38,10 @@ struct InventoryView: View {
                             }
                             Text("Costo \(UIFormat.cup(p.costCUP)) · " + (p.marketPriceCUP > 0 ? "Observado \(UIFormat.cup(p.marketPriceCUP))" : "Orientativo \(UIFormat.cup(p.suggestedPriceCUP))"))
                                 .font(.caption).foregroundColor(.secondary)
-                            Text("\(available) disponibles · \(reserved) reservadas" + (p.arrived ? "" : " · En camino"))
+                            Text("\(available) \(availableUnitName) disponibles · \(reserved) \(availableUnitName) reservadas" + (p.arrived ? "" : " · En camino"))
                                 .font(.caption2).foregroundColor(.secondary)
-                            if let tier = p.weightTier { Text("Peso estimado: \(tier.rawValue.lowercased()) por unidad").font(.caption2).foregroundColor(.secondary) }
+                            if p.piecesPerUnit > 1 { Text("Cada paquete contiene \(p.piecesPerUnit) piezas.").font(.caption2).foregroundColor(.secondary) }
+                            if let tier = p.weightTier { Text("Categoría de peso por pieza: \(tier.rawValue.lowercased())").font(.caption2).foregroundColor(.secondary) }
                         }.padding(.vertical, 4)
                     }
                     .buttonStyle(InteractiveButtonStyle(enabled: !reduceMotion && store.data.config.effects))
@@ -68,6 +70,7 @@ struct ProductFormView: View {
     @State private var cost = ""
     @State private var market = ""
     @State private var quantity = "1"
+    @State private var piecesPerUnit = "1"
     @State private var tier = ""
 
     var body: some View {
@@ -76,13 +79,14 @@ struct ProductFormView: View {
                 Section("Producto") {
                     TextField("Nombre", text: $name)
                     Picker("Categoría", selection: $category) { ForEach(["Accesorios", "Ropa", "Electrónica", "Hogar", "Otros"], id: \.self) { Text($0) } }
-                    TextField("Costo real por unidad (CUP)", text: $cost).keyboardType(.decimalPad)
-                    TextField("Precio local observado (opcional)", text: $market).keyboardType(.decimalPad)
+                    TextField("Costo real por paquete / unidad (CUP)", text: $cost).keyboardType(.decimalPad)
+                    TextField("Precio local observado por paquete (opcional)", text: $market).keyboardType(.decimalPad)
                     if !marketValid { Text("El precio observado debe ser un número igual o mayor que cero.").font(.caption).foregroundColor(.orange) }
-                    TextField("Cantidad", text: $quantity).keyboardType(.numberPad)
+                    TextField("Cantidad de paquetes", text: $quantity).keyboardType(.numberPad)
+                    TextField("Piezas dentro de cada paquete", text: $piecesPerUnit).keyboardType(.numberPad)
                     tierPicker
                 }
-                Section { Text("El peso es opcional para un producto manual; si lo usas en compras o simulaciones, asígnale una categoría y configura estimaciones en Ajustes.").font(.footnote).foregroundColor(.secondary) }
+                Section { Text("La cantidad y los precios son por paquete. Si vendes un solo artículo, deja 1 pieza. Para estimar compras, la categoría de peso se aplica a cada pieza del paquete.").font(.footnote).foregroundColor(.secondary) }
                 ErrorBanner()
             }
             .keyboardDismissToolbar()
@@ -91,9 +95,9 @@ struct ProductFormView: View {
         }.navigationViewStyle(.stack)
     }
     private var tierPicker: some View {
-        Picker("Peso por unidad", selection: $tier) {
+        Picker("Categoría de peso por pieza", selection: $tier) {
             Text("Sin especificar").tag("")
-            ForEach(WeightTier.allCases) { item in Text(item.rawValue).tag(item.rawValue) }
+            ForEach(WeightTier.allCases) { item in Text(item.rawValue == "Normal" ? "Normal · mediano" : item.rawValue).tag(item.rawValue) }
         }
     }
     private var marketValid: Bool {
@@ -102,14 +106,14 @@ struct ProductFormView: View {
     private var valid: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         (UIFormat.parse(cost).map { $0.isFinite && $0 > 0 } ?? false) &&
-        (Int(quantity) ?? 0) > 0 && marketValid
+        (Int(quantity) ?? 0) > 0 && (Int(piecesPerUnit) ?? 0) > 0 && marketValid
     }
     private func save() {
         var saved = false
         AppMotion.perform(!reduceMotion && store.data.config.effects) {
             saved = store.addProduct(name: name, category: category, cost: UIFormat.parse(cost) ?? 0,
-                                     quantity: Int(quantity) ?? 0, marketPrice: UIFormat.parse(market) ?? 0,
-                                     tier: WeightTier(rawValue: tier))
+                                     quantity: Int(quantity) ?? 0, piecesPerUnit: Int(piecesPerUnit) ?? 1,
+                                     marketPrice: UIFormat.parse(market) ?? 0, tier: WeightTier(rawValue: tier))
         }
         if saved {
             AppFeedback.confirm(effectsEnabled: store.data.config.effects, soundEnabled: store.data.config.sound)
@@ -127,6 +131,7 @@ struct ProductDetailView: View {
     @State private var salePrice = ""
     @State private var newMarket = ""
     @State private var newQuantity = ""
+    @State private var newPiecesPerUnit = ""
     @State private var tier = ""
 
     private var product: Product? { store.data.products.first { $0.id == productID } }
@@ -134,18 +139,24 @@ struct ProductDetailView: View {
         let trimmed = newQuantity.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty || (Int(trimmed).map { $0 >= 0 } ?? false)
     }
+    private var piecesPerUnitValid: Bool {
+        let trimmed = newPiecesPerUnit.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || (Int(trimmed).map { $0 > 0 } ?? false)
+    }
     var body: some View {
         NavigationView {
             Form {
                 if let p = product {
+                    let productCountUnit = p.piecesPerUnit > 1 ? "paquetes" : "unidades"
                     Section(p.name) {
-                        KeyValueRow(title: "Costo unitario", value: UIFormat.cup(p.costCUP))
+                        KeyValueRow(title: "Costo por paquete / unidad", value: UIFormat.cup(p.costCUP))
+                        if p.piecesPerUnit > 1 { KeyValueRow(title: "Piezas por paquete", value: "\(p.piecesPerUnit)") }
                         KeyValueRow(title: "Precio sugerido (orientativo)", value: UIFormat.cup(p.suggestedPriceCUP))
-                        KeyValueRow(title: "Stock disponible", value: "\(BusinessRules.available(product: p, orders: store.data.orders))")
+                        KeyValueRow(title: "Stock disponible", value: "\(BusinessRules.available(product: p, orders: store.data.orders)) \(productCountUnit)")
                     }
                     Section("Registrar venta") {
-                        TextField("Cantidad", text: $saleQty).keyboardType(.numberPad)
-                        TextField("Precio realmente cobrado (CUP/u)", text: $salePrice).keyboardType(.decimalPad)
+                        TextField(p.piecesPerUnit > 1 ? "Cantidad de paquetes" : "Cantidad", text: $saleQty).keyboardType(.numberPad)
+                        TextField("Precio por paquete / unidad (CUP)", text: $salePrice).keyboardType(.decimalPad)
                         Button("Confirmar venta") {
                             var saved = false
                             AppMotion.perform(!reduceMotion && store.data.config.effects) {
@@ -174,20 +185,23 @@ struct ProductDetailView: View {
                         }
                     }
                     Section("Existencias y peso") {
-                        TextField("Cantidad total", text: $newQuantity).keyboardType(.numberPad)
+                        TextField(p.piecesPerUnit > 1 ? "Cantidad total de paquetes" : "Cantidad total de unidades", text: $newQuantity).keyboardType(.numberPad)
                         if !quantityValid { Text("La cantidad debe ser un número entero igual o mayor que cero.").font(.caption).foregroundColor(.orange) }
-                        Picker("Peso estimado por unidad", selection: $tier) {
+                        TextField("Piezas dentro de cada paquete", text: $newPiecesPerUnit).keyboardType(.numberPad)
+                        if !piecesPerUnitValid { Text("Las piezas por paquete deben ser un entero mayor que cero.").font(.caption).foregroundColor(.orange) }
+                        Picker("Categoría de peso por pieza", selection: $tier) {
                             Text("Sin especificar").tag("")
-                            ForEach(WeightTier.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                            ForEach(WeightTier.allCases) { tier in Text(tier.rawValue == "Normal" ? "Normal · mediano" : tier.rawValue).tag(tier.rawValue) }
                         }
                         Button("Guardar cambios") {
                             let q = newQuantity.isEmpty ? nil : Int(newQuantity)
+                            let pieceCount = newPiecesPerUnit.isEmpty ? nil : Int(newPiecesPerUnit)
                             let selectedTier = WeightTier(rawValue: tier)
-                            guard quantityValid, q != nil || selectedTier != nil || tier.isEmpty else { return }
+                            guard quantityValid, piecesPerUnitValid, q != nil || pieceCount != nil || selectedTier != nil || tier.isEmpty else { return }
                             var saved = false
                             AppMotion.perform(!reduceMotion && store.data.config.effects) {
                                 saved = store.updateProduct(productID: p.id, quantity: q, weightTier: selectedTier,
-                                                            clearWeightTier: tier.isEmpty)
+                                                            clearWeightTier: tier.isEmpty, piecesPerUnit: pieceCount)
                             }
                             if saved {
                                 AppFeedback.confirm(effectsEnabled: store.data.config.effects, soundEnabled: store.data.config.sound)
@@ -206,6 +220,7 @@ struct ProductDetailView: View {
                     salePrice = p.marketPriceCUP > 0 ? UIFormat.number(p.marketPriceCUP) : ""
                     newMarket = p.marketPriceCUP > 0 ? UIFormat.number(p.marketPriceCUP) : ""
                     newQuantity = "\(p.qty)"
+                    newPiecesPerUnit = "\(p.piecesPerUnit)"
                     tier = p.weightTier?.rawValue ?? ""
                 }
             }
@@ -324,6 +339,8 @@ struct NewOrderView: View {
         }
     }
     private var selected: Product? { choices.first { $0.id == productID } ?? choices.first }
+    private var selectedQuantityLabel: String { (selected?.piecesPerUnit ?? 1) > 1 ? "Cantidad de paquetes" : "Cantidad" }
+    private var selectedPriceLabel: String { (selected?.piecesPerUnit ?? 1) > 1 ? "Precio por paquete (CUP)" : "Precio por unidad (CUP)" }
 
     var body: some View {
         NavigationView {
@@ -334,10 +351,13 @@ struct NewOrderView: View {
                     Section("Pedido") {
                         TextField("Cliente", text: $client)
                         Picker("Producto", selection: $productID) {
-                            ForEach(choices) { p in Text("\(p.name) · quedan \(BusinessRules.available(product: p, orders: store.data.orders))").tag(p.id) }
+                            ForEach(choices) { p in
+                                let unitName = p.piecesPerUnit > 1 ? "paquetes" : "unidades"
+                                Text("\(p.name) · quedan \(BusinessRules.available(product: p, orders: store.data.orders)) \(unitName)").tag(p.id)
+                            }
                         }
-                        TextField("Cantidad", text: $quantity).keyboardType(.numberPad)
-                        TextField("Precio por unidad (CUP)", text: $price).keyboardType(.decimalPad)
+                        TextField(selectedQuantityLabel, text: $quantity).keyboardType(.numberPad)
+                        TextField(selectedPriceLabel, text: $price).keyboardType(.decimalPad)
                         TextField("Anticipo (CUP)", text: $deposit).keyboardType(.decimalPad)
                         if (UIFormat.parse(deposit) ?? -1) > (UIFormat.parse(price) ?? 0) * Double(Int(quantity) ?? 0) {
                             Text("El anticipo no puede superar el total del pedido.").font(.caption).foregroundColor(.orange)

@@ -20,12 +20,16 @@ struct RootTabs: View {
                 StartupLoadingView()
             } else {
                 TabView(selection: $selectedTab) {
-                    HomeView { selectedTab = 2 }
+                    DeferredView { HomeView { selectedTab = 2 } }
                         .tabItem { Label("Inicio", systemImage: "house") }.tag(0)
-                    PurchasesView().tabItem { Label("Compras", systemImage: "shippingbox") }.tag(1)
-                    InventoryView().tabItem { Label("Inventario", systemImage: "square.grid.2x2") }.tag(2)
-                    OrdersView().tabItem { Label("Pedidos", systemImage: "doc.text") }.tag(3)
-                    SettingsView().tabItem { Label("Ajustes", systemImage: "gearshape") }.tag(4)
+                    DeferredView { PurchasesView() }
+                        .tabItem { Label("Compras", systemImage: "shippingbox") }.tag(1)
+                    DeferredView { InventoryView() }
+                        .tabItem { Label("Inventario", systemImage: "square.grid.2x2") }.tag(2)
+                    DeferredView { OrdersView() }
+                        .tabItem { Label("Pedidos", systemImage: "doc.text") }.tag(3)
+                    DeferredView { SettingsView() }
+                        .tabItem { Label("Ajustes", systemImage: "gearshape") }.tag(4)
                 }
                 .tint(AppTheme.accent)
             }
@@ -48,8 +52,16 @@ private struct StartupLoadingView: View {
     }
 }
 
+/// Defer each tab's view tree until SwiftUI needs it, keeping cold-start work
+/// focused on the selected screen rather than constructing every tab at once.
+private struct DeferredView<Content: View>: View {
+    let build: () -> Content
+    var body: some View { build() }
+}
+
 enum AppTheme {
-    static let accent = Color(red: 0.20, green: 0.78, blue: 0.72)
+    // Native iOS blue for actions; green remains reserved for positive status.
+    static let accent = Color.blue
     static let surface = Color(.secondarySystemBackground)
 }
 
@@ -496,7 +508,7 @@ struct PurchasesView: View {
                                 .id(purchase.status)
                                 .transition(.scale(scale: 0.82, anchor: .trailing).combined(with: .opacity))
                         }
-                        Text("\(purchase.items.count) productos · \(purchase.weightLb.map { UIFormat.number($0) + " lb" + (purchase.weightIsEstimate ? " estimadas" : " reales") } ?? "sin peso registrado") · \(purchase.date)").font(.caption).foregroundColor(.secondary)
+                        Text("\(purchase.items.count) productos · \(purchase.weightLb.map { UIFormat.number($0, digits: 4) + " lb" + (purchase.weightIsEstimate ? " estimadas" : " reales") } ?? "sin peso registrado") · \(purchase.date)").font(.caption).foregroundColor(.secondary)
                         if purchase.totalCostCUP > 0 {
                             Text("Costo guardado: \(UIFormat.cup(purchase.totalCostCUP))").font(.subheadline.weight(.semibold))
                         } else {

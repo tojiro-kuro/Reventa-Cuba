@@ -8,9 +8,19 @@ enum WeightTier: String, CaseIterable, Codable, Identifiable {
 }
 
 struct WeightEstimates: Codable, Equatable {
-    var lightLb: Double? = nil
-    var normalLb: Double? = nil
-    var heavyLb: Double? = nil
+    // Editable starting estimates in pounds per individual piece; they are not measured weights.
+    var lightLb: Double? = 0.003
+    var normalLb: Double? = 0.010
+    var heavyLb: Double? = 0.030
+
+    enum CodingKeys: String, CodingKey { case lightLb, normalLb, heavyLb }
+    init() {}
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lightLb = try c.decodeIfPresent(Double.self, forKey: .lightLb) ?? 0.003
+        normalLb = try c.decodeIfPresent(Double.self, forKey: .normalLb) ?? 0.010
+        heavyLb = try c.decodeIfPresent(Double.self, forKey: .heavyLb) ?? 0.030
+    }
 
     func pounds(for tier: WeightTier) -> Double? {
         switch tier {
@@ -83,14 +93,15 @@ struct PurchaseItem: Codable, Identifiable {
     var name: String
     var price: Double
     var currency: String = "USD"
-    var qty: Int = 1
+    var qty: Int = 1 // number of product packages/listed units
+    var piecesPerUnit: Int = 1
     var marketPriceCUP: Double = 0
     var weightTier: WeightTier? = nil
 
-    enum CodingKeys: String, CodingKey { case id, name, price, currency, qty, marketPriceCUP, weightTier }
-    init(name: String, price: Double, currency: String, qty: Int, marketPriceCUP: Double = 0, weightTier: WeightTier? = nil) {
+    enum CodingKeys: String, CodingKey { case id, name, price, currency, qty, piecesPerUnit, marketPriceCUP, weightTier }
+    init(name: String, price: Double, currency: String, qty: Int, piecesPerUnit: Int = 1, marketPriceCUP: Double = 0, weightTier: WeightTier? = nil) {
         self.name = name; self.price = price; self.currency = currency; self.qty = qty
-        self.marketPriceCUP = marketPriceCUP; self.weightTier = weightTier
+        self.piecesPerUnit = piecesPerUnit; self.marketPriceCUP = marketPriceCUP; self.weightTier = weightTier
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -99,6 +110,7 @@ struct PurchaseItem: Codable, Identifiable {
         price = try c.decodeIfPresent(Double.self, forKey: .price) ?? 0
         currency = try c.decodeIfPresent(String.self, forKey: .currency) ?? "USD"
         qty = try c.decodeIfPresent(Int.self, forKey: .qty) ?? 1
+        piecesPerUnit = try c.decodeIfPresent(Int.self, forKey: .piecesPerUnit) ?? 1
         marketPriceCUP = try c.decodeIfPresent(Double.self, forKey: .marketPriceCUP) ?? 0
         weightTier = try c.decodeIfPresent(WeightTier.self, forKey: .weightTier)
     }
@@ -158,11 +170,12 @@ struct Product: Codable, Identifiable {
     var arrived: Bool = true
     var createdAt: String = DateStamp.today
     var weightTier: WeightTier? = nil
+    var piecesPerUnit: Int = 1
 
-    enum CodingKeys: String, CodingKey { case id, name, category, costCUP, marketPriceCUP, suggestedPriceCUP, marketPriceSource, marketPriceUpdatedAt, qty, sold, purchaseId, arrived, createdAt, weightTier }
-    init(name: String, category: String, costCUP: Double, marketPriceCUP: Double, suggestedPriceCUP: Double, qty: Int, arrived: Bool = true, purchaseId: String? = nil, weightTier: WeightTier? = nil) {
+    enum CodingKeys: String, CodingKey { case id, name, category, costCUP, marketPriceCUP, suggestedPriceCUP, marketPriceSource, marketPriceUpdatedAt, qty, sold, purchaseId, arrived, createdAt, weightTier, piecesPerUnit }
+    init(name: String, category: String, costCUP: Double, marketPriceCUP: Double, suggestedPriceCUP: Double, qty: Int, arrived: Bool = true, purchaseId: String? = nil, weightTier: WeightTier? = nil, piecesPerUnit: Int = 1) {
         self.name = name; self.category = category; self.costCUP = costCUP; self.marketPriceCUP = marketPriceCUP
-        self.suggestedPriceCUP = suggestedPriceCUP; self.qty = qty; self.arrived = arrived; self.purchaseId = purchaseId; self.weightTier = weightTier
+        self.suggestedPriceCUP = suggestedPriceCUP; self.qty = qty; self.arrived = arrived; self.purchaseId = purchaseId; self.weightTier = weightTier; self.piecesPerUnit = piecesPerUnit
         marketPriceSource = marketPriceCUP > 0 ? "manual" : "missing"
         marketPriceUpdatedAt = marketPriceCUP > 0 ? DateStamp.today : ""
     }
@@ -182,6 +195,7 @@ struct Product: Codable, Identifiable {
         arrived = try c.decodeIfPresent(Bool.self, forKey: .arrived) ?? true
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? DateStamp.today
         weightTier = try c.decodeIfPresent(WeightTier.self, forKey: .weightTier)
+        piecesPerUnit = try c.decodeIfPresent(Int.self, forKey: .piecesPerUnit) ?? 1
     }
 }
 
