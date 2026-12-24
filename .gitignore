@@ -1,0 +1,18 @@
+# Xcode build products and user state (never commit generated builds)
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+*.xcworkspace/xcshareddata/swiftpm/
+.swiftpm/
+*.ipa
+*.app/
+Payload/
+.DS_Store
+
+# Local backups / real data: keep them out of this public repository
+respaldo-*.json
+reventa-cuba-data.json
+*-backup*.json
+*.bak
+.ipa
