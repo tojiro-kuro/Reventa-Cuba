@@ -72,18 +72,26 @@ struct ProductFormView: View {
     @State private var quantity = "1"
     @State private var piecesPerUnit = "1"
     @State private var tier = ""
+    @State private var attemptedSave = false
+    @State private var saving = false
 
     var body: some View {
         NavigationView {
             Form {
                 Section("Producto") {
                     TextField("Nombre", text: $name)
+                    if attemptedSave && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("Escribe el nombre del producto.").font(.caption).foregroundColor(.orange)
+                    }
                     Picker("Categoría", selection: $category) { ForEach(["Accesorios", "Ropa", "Electrónica", "Hogar", "Otros"], id: \.self) { Text($0) } }
                     TextField("Costo real de compra por paquete (CUP)", text: $cost).keyboardType(.decimalPad)
+                    if showCostError { Text("El costo por paquete debe ser un número mayor que cero.").font(.caption).foregroundColor(.orange) }
                     TextField("Precio de venta observado por pieza · opcional (CUP)", text: $market).keyboardType(.decimalPad)
                     if !marketValid { Text("El precio observado debe ser un número igual o mayor que cero.").font(.caption).foregroundColor(.orange) }
                     TextField("Cantidad de paquetes", text: $quantity).keyboardType(.numberPad)
+                    if showQuantityError { Text("La cantidad debe ser un entero mayor que cero.").font(.caption).foregroundColor(.orange) }
                     TextField("Piezas dentro de cada paquete", text: $piecesPerUnit).keyboardType(.numberPad)
+                    if showPiecesPerUnitError { Text("Las piezas por paquete deben ser un entero mayor que cero.").font(.caption).foregroundColor(.orange) }
                     tierPicker
                 }
                 Section { Text("La cantidad y el costo de compra son por paquete. El precio local se registra por pieza, porque las piezas se venden por separado; el inventario convertirá automáticamente los paquetes en piezas disponibles.").font(.footnote).foregroundColor(.secondary) }
@@ -91,7 +99,7 @@ struct ProductFormView: View {
             }
             .keyboardDismissToolbar()
             .navigationTitle("Nuevo producto")
-            .navigationBarItems(leading: Button("Cancelar") { dismiss() }, trailing: Button("Guardar") { save() }.disabled(!valid))
+            .navigationBarItems(leading: Button("Cancelar") { dismiss() }, trailing: Button("Guardar") { save() }.disabled(saving))
         }.navigationViewStyle(.stack)
     }
     private var tierPicker: some View {
@@ -103,12 +111,20 @@ struct ProductFormView: View {
     private var marketValid: Bool {
         market.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (UIFormat.parse(market).map { $0.isFinite && $0 >= 0 } ?? false)
     }
+    private var costValid: Bool { UIFormat.parse(cost).map { $0.isFinite && $0 > 0 } ?? false }
+    private var quantityValid: Bool { (Int(quantity) ?? 0) > 0 }
+    private var piecesPerUnitValid: Bool { (Int(piecesPerUnit) ?? 0) > 0 }
+    private var showCostError: Bool { (attemptedSave || !cost.isEmpty) && !costValid }
+    private var showQuantityError: Bool { (attemptedSave || !quantity.isEmpty) && !quantityValid }
+    private var showPiecesPerUnitError: Bool { (attemptedSave || !piecesPerUnit.isEmpty) && !piecesPerUnitValid }
     private var valid: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        (UIFormat.parse(cost).map { $0.isFinite && $0 > 0 } ?? false) &&
-        (Int(quantity) ?? 0) > 0 && (Int(piecesPerUnit) ?? 0) > 0 && marketValid
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && costValid &&
+        quantityValid && piecesPerUnitValid && marketValid
     }
     private func save() {
+        attemptedSave = true
+        guard valid, !saving else { return }
+        saving = true
         var saved = false
         AppMotion.perform(!reduceMotion && store.data.config.effects) {
             saved = store.addProduct(name: name, category: category, cost: UIFormat.parse(cost) ?? 0,
@@ -118,6 +134,8 @@ struct ProductFormView: View {
         if saved {
             AppFeedback.confirm(effectsEnabled: store.data.config.effects, soundEnabled: store.data.config.sound)
             dismiss()
+        } else {
+            saving = false
         }
     }
 }
@@ -238,6 +256,8 @@ struct OrdersView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showAdd = false
     @State private var searchText = ""
+    @State private var pendingCancellationID: String?
+    @State private var showCancelConfirmation = false
     private var filteredOrders: [BusinessOrder] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return store.data.orders }
@@ -268,7 +288,7 @@ struct OrdersView: View {
                             HStack {
                                 if order.balance > 0 { Button("Marcar pagado") { performOrderAction { store.markOrderPaid(order.id) } }.buttonStyle(.bordered) }
                                 Button("Entregar") { performOrderAction { store.deliverOrder(order.id) } }.buttonStyle(.borderedProminent)
-                                Button("Cancelar") { performOrderAction { store.cancelOrder(order.id) } }.buttonStyle(.bordered)
+                                Button("Cancelar") { requestCancellation(order.id) }.buttonStyle(.bordered)
                             }.font(.caption)
                         }
                     }
@@ -283,7 +303,7 @@ struct OrdersView: View {
                         if order.status != "entregado" && order.status != "cancelado" {
                             Button { performOrderAction { store.deliverOrder(order.id) } } label: { Label("Entregar", systemImage: "shippingbox") }
                                 .tint(AppTheme.accent)
-                            Button(role: .destructive) { performOrderAction { store.cancelOrder(order.id) } } label: {
+                            Button(role: .destructive) { requestCancellation(order.id) } label: {
                                 Label("Cancelar", systemImage: "xmark")
                             }
                         }
@@ -296,8 +316,24 @@ struct OrdersView: View {
             .navigationTitle("Pedidos")
             .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button { showAdd = true } label: { Label("Nuevo", systemImage: "plus") } } }
             .sheet(isPresented: $showAdd) { NewOrderView() }
+            .confirmationDialog("¿Cancelar este pedido?", isPresented: $showCancelConfirmation, titleVisibility: .visible) {
+                Button("Cancelar pedido", role: .destructive) {
+                    if let orderID = pendingCancellationID {
+                        performOrderAction { store.cancelOrder(orderID) }
+                    }
+                    pendingCancellationID = nil
+                }
+                Button("Seguir con el pedido", role: .cancel) { pendingCancellationID = nil }
+            } message: {
+                Text("El pedido dejará de reservar piezas y quedará marcado como cancelado.")
+            }
         }.navigationViewStyle(.stack)
     }
+    private func requestCancellation(_ orderID: String) {
+        pendingCancellationID = orderID
+        showCancelConfirmation = true
+    }
+
     private func performOrderAction(_ action: () -> Bool) {
         var saved = false
         AppMotion.perform(!reduceMotion && store.data.config.effects) { saved = action() }

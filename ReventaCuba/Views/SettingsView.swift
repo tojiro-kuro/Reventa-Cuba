@@ -18,6 +18,8 @@ struct SettingsView: View {
     @State private var exportDocument = JSONDocument(data: Data())
     @State private var pendingImport: BusinessData?
     @State private var localMessage: String?
+    @State private var localMessageIsSuccess = false
+    @State private var localMessageID = UUID()
 
     var body: some View {
         NavigationView {
@@ -55,6 +57,7 @@ struct SettingsView: View {
                             .buttonStyle(.plain)
                             .foregroundColor(selected ? option.color : .secondary)
                             .accessibilityLabel("Paleta \(option.title)\(selected ? ", seleccionada" : "")")
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }
                     .accessibilityElement(children: .contain)
@@ -97,15 +100,7 @@ struct SettingsView: View {
                 }
                 Section("Meta") {
                     TextField("Meta mensual de ganancia (CUP)", text: $goal).keyboardType(.decimalPad)
-                    Button("Guardar meta") {
-                        AppMotion.perform(!reduceMotion && store.data.config.effects) {
-                            guard let value = UIFormat.parse(goal), value.isFinite, value >= 0 else {
-                                localMessage = "La meta debe ser un número igual o mayor que cero."
-                                return
-                            }
-                            _ = store.updateConfig { $0.goal = value }
-                        }
-                    }
+                    Button("Guardar meta") { saveGoal() }
                 }
                 Section("Respaldos entre teléfonos") {
                     Text("Los datos se guardan en este iPhone. No hay sincronización automática. Exporta el JSON y luego impórtalo en el otro teléfono.").font(.footnote).foregroundColor(.secondary)
@@ -120,15 +115,48 @@ struct SettingsView: View {
                 Section {
                     Button("Restablecer datos de este iPhone", role: .destructive) { activeAlert = .reset }
                 }
-                if let msg = localMessage { Section { Text(msg).foregroundColor(.orange) } }
+                if let msg = localMessage, !localMessageIsSuccess {
+                    Section {
+                        Label(msg, systemImage: "exclamationmark.circle.fill")
+                            .font(.footnote)
+                            .foregroundColor(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.updatesFrequently)
+                    }
+                }
                 ErrorBanner()
             }
             .keyboardDismissToolbar()
+            .overlay(alignment: .bottom) {
+                if let message = localMessage, localMessageIsSuccess {
+                    Label(message, systemImage: "checkmark.circle.fill")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundColor(.green)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: 420, alignment: .leading)
+                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.green.opacity(0.22), lineWidth: 1))
+                        .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 4)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 14)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+            }
+            .animation(reduceMotion ? nil : AppMotion.subtle, value: localMessage)
             .navigationTitle("Ajustes")
             .onAppear(perform: fillFields)
             .fileExporter(isPresented: $showExporter, document: exportDocument, contentType: .json,
-                          defaultFilename: "respaldo-reventa-\(DateStamp.today).json") { result in
-                if case .failure(let error) = result { localMessage = "No se pudo exportar el respaldo: \(error.localizedDescription)" }
+                          defaultFilename: "respaldo-mercora-\(DateStamp.today).json") { result in
+                switch result {
+                case .success(_):
+                    showLocalMessage("Respaldo exportado correctamente.", success: true)
+                case .failure(let error):
+                    showLocalMessage("No se pudo exportar el respaldo: \(error.localizedDescription)")
+                }
             }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in
                 importSelectedFile(result)
@@ -138,13 +166,21 @@ struct SettingsView: View {
                 case .reset:
                     return Alert(title: Text("Restablecer este teléfono"),
                                  message: Text("Se borrarán los registros locales. Exporta un respaldo antes si quieres conservarlos."),
-                                 primaryButton: .destructive(Text("Borrar datos")) { _ = store.importBackup(BusinessData()); fillFields() },
+                                 primaryButton: .destructive(Text("Borrar datos")) {
+                                     if store.importBackup(BusinessData()) {
+                                         fillFields()
+                                         showLocalMessage("Datos de este iPhone restablecidos.", success: true)
+                                     }
+                                 },
                                  secondaryButton: .cancel(Text("Volver")))
                 case .importBackup:
                     return Alert(title: Text("Reemplazar datos locales"),
                                  message: Text("El respaldo reemplazará compras, inventario, pedidos, ventas y ajustes de este iPhone."),
                                  primaryButton: .destructive(Text("Importar respaldo")) {
-                                     if let incoming = pendingImport { _ = store.importBackup(incoming); fillFields() }
+                                     if let incoming = pendingImport, store.importBackup(incoming) {
+                                         fillFields()
+                                         showLocalMessage("Respaldo importado correctamente.", success: true)
+                                     }
                                      pendingImport = nil
                                  },
                                  secondaryButton: .cancel(Text("Cancelar")) { pendingImport = nil })
@@ -164,33 +200,69 @@ struct SettingsView: View {
     private func saveMainSettings() {
         guard let r = UIFormat.parse(rate), r.isFinite, r > 0,
               let t = UIFormat.parse(tax), t.isFinite, t >= 0 else {
-            localMessage = "La tasa debe ser mayor que cero y la tarifa no puede ser negativa."
+            showLocalMessage("La tasa debe ser mayor que cero y la tarifa no puede ser negativa.")
             return
         }
-        _ = store.updateConfig { config in config.rate = r; config.taxPerLb = t; config.rateUpdatedAt = DateStamp.today }
-        localMessage = nil
+        let saved = store.updateConfig { config in config.rate = r; config.taxPerLb = t; config.rateUpdatedAt = DateStamp.today }
+        showSaveResult(saved, successMessage: "Tasa y tarifa guardadas.")
     }
     private func saveWeights() {
         guard let enteredLight = UIFormat.parse(light), enteredLight.isFinite, enteredLight > 0,
               let enteredNormal = UIFormat.parse(normal), enteredNormal.isFinite, enteredNormal > 0,
               let enteredHeavy = UIFormat.parse(heavy), enteredHeavy.isFinite, enteredHeavy > 0 else {
-            localMessage = "Ingresa pesos mayores que cero para ligero, normal y pesado."
+            showLocalMessage("Ingresa pesos mayores que cero para ligero, normal y pesado.")
             return
         }
         guard enteredLight < enteredNormal, enteredNormal < enteredHeavy else {
-            localMessage = "Ordena las estimaciones de menor a mayor: ligero < normal < pesado."
+            showLocalMessage("Ordena las estimaciones de menor a mayor: ligero < normal < pesado.")
             return
         }
-        _ = store.updateConfig { config in
+        let saved = store.updateConfig { config in
             config.weightEstimates.lightLb = enteredLight
             config.weightEstimates.normalLb = enteredNormal
             config.weightEstimates.heavyLb = enteredHeavy
         }
-        localMessage = nil
+        showSaveResult(saved, successMessage: "Estimaciones de peso guardadas.")
+    }
+    private func saveGoal() {
+        guard let value = UIFormat.parse(goal), value.isFinite, value >= 0 else {
+            showLocalMessage("La meta debe ser un número igual o mayor que cero.")
+            return
+        }
+        let saved = store.updateConfig { $0.goal = value }
+        showSaveResult(saved, successMessage: "Meta mensual guardada.")
+    }
+    private func showSaveResult(_ saved: Bool, successMessage: String) {
+        guard saved else {
+            localMessageID = UUID()
+            localMessage = nil
+            localMessageIsSuccess = false
+            return
+        }
+        showLocalMessage(successMessage, success: true)
+        AppFeedback.confirm(effectsEnabled: store.data.config.effects && !reduceMotion,
+                            soundEnabled: store.data.config.sound)
+    }
+    private func showLocalMessage(_ message: String, success: Bool = false) {
+        let messageID = UUID()
+        localMessageID = messageID
+        localMessage = message
+        localMessageIsSuccess = success
+        guard success else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) {
+            guard localMessageID == messageID else { return }
+            localMessage = nil
+            localMessageIsSuccess = false
+        }
     }
     private func prepareExport() {
-        do { exportDocument = JSONDocument(data: try store.exportBackup()); showExporter = true }
-        catch { localMessage = "No se pudo preparar el respaldo: \(error.localizedDescription)" }
+        do {
+            exportDocument = JSONDocument(data: try store.exportBackup())
+            localMessageID = UUID()
+            localMessage = nil
+            localMessageIsSuccess = false
+            showExporter = true
+        } catch { showLocalMessage("No se pudo preparar el respaldo: \(error.localizedDescription)") }
     }
     private func importSelectedFile(_ result: Result<[URL], Error>) {
         do {
@@ -200,7 +272,7 @@ struct SettingsView: View {
             let incoming = try store.validatedData(from: Data(contentsOf: url))
             pendingImport = incoming
             activeAlert = .importBackup
-        } catch { localMessage = "El respaldo no se pudo validar: \(error.localizedDescription)" }
+        } catch { showLocalMessage("El respaldo no se pudo validar: \(error.localizedDescription)") }
     }
 }
 

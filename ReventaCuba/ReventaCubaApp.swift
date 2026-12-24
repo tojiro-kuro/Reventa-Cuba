@@ -18,6 +18,7 @@ struct ReventaCubaApp: App {
 struct RootTabs: View {
     @EnvironmentObject private var store: BusinessStore
     @EnvironmentObject private var preferences: UserInterfacePreferences
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedTab = 0
 
     var body: some View {
@@ -49,107 +50,125 @@ struct RootTabs: View {
         }
         .tint(preferences.palette.color)
         .preferredColorScheme(preferences.appearance.colorScheme)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.38), value: preferences.palette)
     }
 }
 
 private struct FirstLaunchWelcomeView: View {
     @EnvironmentObject private var preferences: UserInterfacePreferences
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var mode: UsageMode = .simple
     @State private var appearance: AppAppearance = .system
     @State private var palette: AccentPalette = .ocean
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.68).ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Bienvenido")
-                            .font(.title2.weight(.bold))
-                            .tracking(-0.4)
-                        Text("Elige cómo quieres llevar tus importaciones. Puedes cambiarlo después en Ajustes.")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    sectionTitle("MODO DE USO")
-                    VStack(spacing: 7) {
-                        ForEach(UsageMode.allCases) { option in
-                            let selected = mode == option
-                            Button { mode = option } label: {
-                                HStack(spacing: 9) {
-                                    Image(systemName: option.symbol)
-                                        .font(.system(size: 15, weight: .medium))
-                                        .foregroundColor(palette.color)
-                                        .frame(width: 22)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(option.title).font(.subheadline.weight(.semibold)).foregroundColor(.primary)
-                                        Text(option.summary).font(.caption).foregroundColor(.secondary)
+        GeometryReader { geometry in
+            ZStack {
+                Color.black.opacity(0.68).ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Bienvenido")
+                                .font(.title2.weight(.bold))
+                                .tracking(-0.4)
+                            Text("Elige cómo quieres llevar tus importaciones. Puedes cambiarlo después en Ajustes.")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        sectionTitle("MODO DE USO")
+                        VStack(spacing: 7) {
+                            ForEach(UsageMode.allCases) { option in
+                                let selected = mode == option
+                                Button { mode = option } label: {
+                                    HStack(spacing: 9) {
+                                        Image(systemName: option.symbol)
+                                            .font(.system(size: 15, weight: .medium))
+                                            .foregroundColor(palette.color)
+                                            .frame(width: 22)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(option.title).font(.subheadline.weight(.semibold)).foregroundColor(.primary)
+                                            Text(option.summary).font(.caption).foregroundColor(.secondary)
+                                        }
+                                        Spacer(minLength: 4)
+                                        Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                                            .font(.system(size: 15, weight: .regular))
+                                            .foregroundColor(selected ? palette.color : Color.secondary.opacity(0.55))
                                     }
-                                    Spacer(minLength: 4)
-                                    Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                                        .font(.system(size: 15, weight: .regular))
-                                        .foregroundColor(selected ? palette.color : Color.secondary.opacity(0.55))
+                                    .padding(.horizontal, 10).padding(.vertical, 8)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(selected ? palette.color.opacity(0.10) : Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? palette.color : Color.primary.opacity(0.07), lineWidth: selected ? 1.3 : 0.7))
+                                    .contentShape(RoundedRectangle(cornerRadius: 12))
                                 }
-                                .padding(.horizontal, 10).padding(.vertical, 8)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(selected ? palette.color.opacity(0.10) : Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? palette.color : Color.primary.opacity(0.07), lineWidth: selected ? 1.3 : 0.7))
-                                .contentShape(RoundedRectangle(cornerRadius: 12))
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(selected ? .isSelected : [])
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
-                    }
-                    sectionTitle("APARIENCIA")
-                    Picker("Apariencia", selection: $appearance) {
-                        ForEach(AppAppearance.allCases) { option in Text(option.title).tag(option) }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityLabel("Apariencia")
-                    sectionTitle("COLOR DE ACENTO")
-                    HStack(spacing: 5) {
-                        ForEach(AccentPalette.allCases) { option in
-                            let selected = palette == option
-                            Button { palette = option } label: {
-                                VStack(spacing: 4) {
-                                    Circle().fill(option.color).frame(width: 14, height: 14)
-                                    Text(option.shortTitle).font(.caption2.weight(selected ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
+                        sectionTitle("APARIENCIA")
+                        Picker("Apariencia", selection: $appearance) {
+                            ForEach(AppAppearance.allCases) { option in Text(option.title).tag(option) }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityLabel("Apariencia")
+                        sectionTitle("COLOR DE ACENTO")
+                        HStack(spacing: 5) {
+                            ForEach(AccentPalette.allCases) { option in
+                                let selected = palette == option
+                                Button {
+                                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.38)) { palette = option }
+                                } label: {
+                                    VStack(spacing: 4) {
+                                        Circle().fill(option.color).frame(width: 14, height: 14)
+                                        Text(option.shortTitle).font(.caption2.weight(selected ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
+                                    }
+                                    .frame(maxWidth: .infinity).frame(height: 42)
+                                    .background(selected ? option.color.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(selected ? option.color : Color.primary.opacity(0.08), lineWidth: selected ? 1.2 : 0.7))
+                                    .contentShape(RoundedRectangle(cornerRadius: 9))
                                 }
-                                .frame(maxWidth: .infinity).frame(height: 42)
-                                .background(selected ? option.color.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
-                                .overlay(RoundedRectangle(cornerRadius: 9).stroke(selected ? option.color : Color.primary.opacity(0.08), lineWidth: selected ? 1.2 : 0.7))
-                                .contentShape(RoundedRectangle(cornerRadius: 9))
+                                .buttonStyle(.plain)
+                                .foregroundColor(selected ? option.color : .secondary)
+                                .accessibilityLabel("Paleta \(option.title)\(selected ? ", seleccionada" : "")")
                             }
-                            .buttonStyle(.plain)
-                            .foregroundColor(selected ? option.color : .secondary)
-                            .accessibilityLabel("Paleta \(option.title)\(selected ? ", seleccionada" : "")")
                         }
+                        Button(action: continueIntoApp) {
+                            Text("Continuar")
+                                .font(.body.weight(.semibold))
+                                .frame(maxWidth: .infinity).frame(minHeight: 44)
+                                .foregroundColor(.white)
+                                .background(
+                                    LinearGradient(colors: [palette.color.opacity(0.78), palette.color], startPoint: .leading, endPoint: .trailing),
+                                    in: RoundedRectangle(cornerRadius: 12)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 2)
+                        Text("Podrás cambiarlo en Ajustes.")
+                            .font(.caption2).foregroundColor(.secondary)
+                            .frame(maxWidth: .infinity)
                     }
-                    Button(action: continueIntoApp) {
-                        Text("Continuar")
-                            .font(.body.weight(.semibold))
-                            .frame(maxWidth: .infinity).frame(minHeight: 44)
-                            .foregroundColor(.white)
-                            .background(palette.color, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(17)
+                    .frame(maxWidth: 365)
+                    .background {
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .fill(Color(.secondarySystemBackground))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                    .fill(LinearGradient(colors: [palette.color.opacity(0.13), .clear, palette.color.opacity(0.035)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                            }
                     }
-                    .buttonStyle(.plain)
-                    .padding(.top, 2)
-                    Text("Podrás cambiarlo en Ajustes.")
-                        .font(.caption2).foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity)
+                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 0.8))
+                    .shadow(color: .black.opacity(0.28), radius: 28, x: 0, y: 14)
+                    .padding(.horizontal, 18)
+                    .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .center)
                 }
-                .padding(17)
-                .frame(maxWidth: 365)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 0.8))
-                .shadow(color: .black.opacity(0.28), radius: 28, x: 0, y: 14)
-                .padding(.horizontal, 18)
-                .frame(maxWidth: .infinity, minHeight: UIScreen.main.bounds.height * 0.82)
             }
         }
         .onChange(of: appearance) { preferences.appearance = $0 }
         .onChange(of: palette) { preferences.palette = $0 }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.38), value: palette)
         .accessibilityAddTraits(.isModal)
     }
 
@@ -406,9 +425,14 @@ struct ErrorBanner: View {
     @EnvironmentObject var store: BusinessStore
     var body: some View {
         if let error = store.lastError {
-            Text(error).font(.footnote).foregroundColor(.orange).padding(12)
+            Label(error, systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote)
+                .foregroundColor(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityElement(children: .combine)
         }
     }
 }

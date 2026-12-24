@@ -15,7 +15,8 @@ Proyecto nativo para iOS 15 o posterior, pensado para compilarse en GitHub Actio
 - El simulador expresa el precio local como precio de venta por pieza. Separa cuántos paquetes se compran de cuántas piezas se venderán; muestra costo real por pieza, equilibrio mínimo (redondeado hacia arriba a CUP entero), costo total del lote y ganancia/pérdida con signos y etiquetas claras por pieza y por lote. Si falta precio de venta, indica que aún no se puede determinar.
 - El inventario, las ventas y los pedidos cuentan **piezas individuales**. La captura de compras conserva cantidad y costo por paquete; al registrar o importar, convierte stock y costo a pieza. La versión 4 del esquema migra automáticamente productos, reservas y ventas anteriores, conserva totales históricos y guarda una copia previa a la migración.
 - La primera apertura presenta una bienvenida compacta una sola vez. Guarda modo Simple/Avanzado, apariencia Sistema/Claro/Oscuro y paleta Bosque/Océano/Mora/Ámbar; permite cambiar todo después en Ajustes. Preferencias de interfaz se guardan en `UserDefaults`, no en el respaldo contable JSON.
-- En el simulador, Simple prioriza las cifras esenciales por pieza/lote; Avanzado muestra el desglose de peso, producto, flete y conversión.
+- En el simulador, Simple prioriza las cifras esenciales por pieza/lote; ahora muestra también el peso usado por pieza y el desglose de mercancía/flete por pieza para hacer verificable el cálculo. Avanzado conserva el desglose de peso, producto, flete y conversión.
+- En la bienvenida, la tarjeta se centra en el espacio disponible y la selección de paleta transiciona con un degradado sutil; el movimiento se desactiva con Reducir movimiento.
 - Las compras importadas sin desglose nuevo se marcan como históricas; sus costos guardados en Inventario no se recalculan.
 - `/.github/workflows/build-ipa.yml` compila el proyecto para iPhone y empaqueta un IPA sin firma de Apple para TrollStore.
 
@@ -27,7 +28,7 @@ Proyecto nativo para iOS 15 o posterior, pensado para compilarse en GitHub Actio
 4. Cuando termine, abre la ejecución y descarga el artefacto `Mercora-TrollStore-IPA`. Dentro está `Mercora-TrollStore.ipa`.
 5. Transfiere el IPA al iPhone (por ejemplo, usando Archivos/Drive) y ábrelo desde TrollStore. No uses el visor de Drive como instalador.
 
-GitHub documenta que sus runners macOS estándar son gratuitos para repositorios públicos. Usa el runner estándar `macos-latest`, no un runner “larger”. El artefacto se conserva siete días para no acumular almacenamiento.
+GitHub documenta que sus runners macOS estándar son gratuitos para repositorios públicos. El workflow del ZIP v6 usa `macos-latest`, no un runner “larger”. El artefacto se conserva siete días para no acumular almacenamiento.
 
 ## Mejoras agrupadas antes de compilar
 
@@ -36,20 +37,22 @@ Esta revisión se preparó como un solo lote, no como compilaciones por cada ret
 - Todas las pantallas con formularios tienen un botón **Listo** para cerrar el teclado numérico/decimal.
 - Inicio ofrece accesos directos a compra, producto, pedido, simulador e inventario/venta; las listas de compras, inventario y pedidos tienen búsqueda y estados vacíos claros.
 - El resaltado de los accesos rápidos aparece en el punto exacto del toque y sigue el dedo durante la presión; cambios de estado nacen desde su borde contextual. Se añadieron transiciones y feedback moderados, respetando **Reducir movimiento**; los editores conservan identidad estable al editar filas.
-- El acento de acciones usa azul de sistema; verde queda reservado para estados positivos. El editor de productos del simulador agrupa y etiqueta campos con espacio adicional, admite texto grande y mantiene diseño claro/oscuro.
+- El acento de acciones usa la paleta elegida; verde queda reservado para estados positivos. El editor de productos del simulador agrupa y etiqueta campos con espacio adicional, admite texto grande y mantiene diseño claro/oscuro.
+- Los ajustes guardados muestran confirmación visible y breve con icono; los errores de validación se distinguen con icono de alerta y permanecen explicados. Los mensajes son accesibles y las animaciones respetan Reducir movimiento.
+- Cancelar un pedido requiere confirmación y explica que liberará piezas reservadas. El botón de quitar un artículo de un borrador mantiene un área táctil mínima de 44 puntos y aclara que no borra productos guardados.
 - Las vistas de pestañas se difieren hasta que SwiftUI las necesita para reducir trabajo inicial. El tiempo real de arranque aún debe medirse en el iPhone; no se declara resuelto el bloqueo hasta esa prueba.
 - Compras, pedidos e inventario incluyen atajos por deslizamiento. En Ajustes se pueden apagar animaciones/vibración ligera y habilitar por separado un tono breve de confirmación (apagado por defecto).
 - El resumen de ventas y de reservas evita varios recorridos repetidos por las colecciones en la misma pantalla.
 - Los formularios validan entradas antes de guardar (incluidos peso real, meta, precio local y anticipo), explican errores y no cierran la pantalla si una operación no se guardó.
 - Se puede quitar la categoría de peso de un producto manual sin alterar el resto de sus datos. No se cambió el cálculo del flete, las compras históricas ni el formato del respaldo.
 
-`REVISION_PRECOMPILACION.md` contiene una lista de pruebas para ejecutar después de la primera compilación. **Este lote todavía no se ha compilado en Xcode ni se ha probado en el iPhone.**
+`REVISION_PRECOMPILACION.md` contiene las pruebas para el dispositivo. El agente reportó que v6 compiló correctamente en Release; esta revisión posterior de microinteracciones todavía necesita compilarse y probarse en iPhone.
 
 ## Requisitos y limitaciones
 
 - El IPA se compila para dispositivo iOS (arm64), no para simulador.
 - Deployment target: iOS 15.0; el dispositivo indicado por el usuario es iOS 15.8.8 con TrollStore y Dopamine.
-- El sandbox de esta sesión no tiene macOS/Xcode, por lo que aquí no puedo ejecutar `xcodebuild`. El workflow en GitHub es quien hará la primera compilación real. Hasta que esa ejecución termine sin errores y el IPA se pruebe en el iPhone, este proyecto es **código fuente preparado, no una app compilada/verificada**.
+- El sandbox de esta sesión no tiene macOS/Xcode, por lo que aquí no puedo ejecutar `xcodebuild`. El agente reportó una compilación Release exitosa para v6; esta nueva revisión de microinteracciones aún requiere su propia compilación. Ninguna compilación sustituye instalar y probar el IPA en el iPhone.
 - La APK Android no se modifica. Este proyecto iOS usa Swift para que pueda compilarse sin tocarla. El proyecto Android conserva su lógica Rust/JNI; unificar el núcleo Rust con la app iOS queda como una fase posterior para reducir divergencias.
 - Las categorías de peso iniciales (0.003/0.010/0.030 lb por pieza) son referencias editables, no mediciones; la interfaz las identifica como estimaciones para que no se confundan con un dato real.
 
@@ -64,9 +67,9 @@ Esta revisión se preparó como un solo lote, no como compilaciones por cada ret
 
 ## Orden para el agente de compilación
 
-Copia y pega estas instrucciones al agente que compila. La marca **Mercora** y el icono ya están actualizados en este código fuente; el agente solo debe compilar y reportar el resultado, no cambiar el diseño ni renombrar el proyecto técnico.
+Copia y pega estas instrucciones al agente que compila. La marca **Mercora**, el icono y las microinteracciones de esta revisión ya están en el código. El agente debe compilar; si surge un error de compilación, puede hacer la corrección mínima necesaria y volver a compilar, sin cambiar la lógica de negocio, las unidades, la marca, el icono ni los datos. No debe quedarse esperando al usuario por errores que pueda resolver.
 
-> Compila el código de este ZIP en una Mac con Xcode. Primero lee `README.md` y `REVISION_PRECOMPILACION.md`. La app visible se llama **Mercora**; el proyecto/esquema técnico sigue llamándose `ReventaCuba` y el identificador se conserva. No modifiques fuentes, nombre, icono, unidades ni datos. Desde la carpeta que contiene `ReventaCuba.xcodeproj`, ejecuta:
+> Compila el código de este ZIP en una Mac con Xcode. Primero lee `README.md` y `REVISION_PRECOMPILACION.md`. La app visible se llama **Mercora**; el proyecto/esquema técnico sigue llamándose `ReventaCuba` y el identificador se conserva. Si el build falla, localiza la causa, aplica solo una corrección de compilación mínima y vuelve a intentarlo hasta compilar o topar con un bloqueo que requiera acceso/decisión del usuario. No cambies lógica de negocio, unidades, marca, icono ni datos. Desde la carpeta que contiene `ReventaCuba.xcodeproj`, ejecuta:
 >
 > ```sh
 > set -o pipefail

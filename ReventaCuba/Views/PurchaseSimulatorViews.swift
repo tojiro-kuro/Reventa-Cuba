@@ -41,8 +41,11 @@ private struct PurchaseLineEditor: View {
                     Button(role: .destructive, action: remove) {
                         Label("Eliminar", systemImage: "trash")
                             .labelStyle(.iconOnly)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel("Eliminar producto \(index + 1)")
+                    .accessibilityHint("Quita este artículo del formulario actual; no borra productos guardados.")
                 }
             }
 
@@ -73,18 +76,30 @@ private struct PurchaseLineEditor: View {
                 fieldLabel("CANTIDAD · PAQUETES")
                 TextField("Cantidad de paquetes", text: $line.quantity)
                     .keyboardType(.numberPad)
+                Text("Escribe cuántos paquetes compras; no el número de piezas.")
+                    .font(.caption).foregroundColor(.secondary)
             }
 
             VStack(alignment: .leading, spacing: 6) {
                 fieldLabel("PIEZAS DENTRO DE CADA PAQUETE")
                 TextField("1 si es una sola pieza", text: $line.piecesPerUnit)
                     .keyboardType(.numberPad)
+                Text("Ejemplo: un paquete de 12 pinzas = 12 piezas aquí.")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+
+            if let summary = sellablePiecesSummary {
+                Text(summary)
+                    .font(.caption.weight(.medium)).foregroundColor(.secondary)
+                    .accessibilityLabel(summary)
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                fieldLabel("PRECIO LOCAL OBSERVADO · OPCIONAL")
+                fieldLabel("PRECIO LOCAL OBSERVADO · OPCIONAL · POR PIEZA")
                 TextField("CUP por \(marketPriceUnit)", text: $line.marketPrice)
                     .keyboardType(.decimalPad)
+                Text("Ese será el precio de cada pieza (por ejemplo, 650 CUP por pinza).")
+                    .font(.caption).foregroundColor(.secondary)
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -109,6 +124,17 @@ private struct PurchaseLineEditor: View {
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.06), lineWidth: 1))
         .padding(.vertical, 7)
         .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
+    }
+
+    private var sellablePiecesSummary: String? {
+        guard let packages = Int(line.quantity), packages > 0,
+              let piecesPerPackage = Int(line.piecesPerUnit), piecesPerPackage > 0 else { return nil }
+        let (pieces, overflow) = packages.multipliedReportingOverflow(by: piecesPerPackage)
+        guard !overflow else { return "La cantidad total de piezas excede el límite permitido." }
+        let packageWord = packages == 1 ? "paquete" : "paquetes"
+        let piecesWord = piecesPerPackage == 1 ? "pieza" : "piezas"
+        let sellableWord = pieces == 1 ? "pieza vendible" : "piezas vendibles"
+        return "\(packages) \(packageWord) × \(piecesPerPackage) \(piecesWord) = \(pieces) \(sellableWord)"
     }
 
     private func fieldLabel(_ title: String) -> some View {
@@ -200,6 +226,7 @@ struct SimulatorView: View {
             Form {
                 Section {
                     Text("Indica cuántos paquetes compras y cuántas piezas trae cada uno. El costo y el punto de equilibrio se calculan por pieza, porque las vendes individualmente.").font(.footnote).foregroundColor(.secondary)
+                    Text("El costo del paquete se divide entre sus piezas. El flete usa lb por pieza × piezas por paquete × paquetes, y también se reparte entre las piezas.").font(.footnote).foregroundColor(.secondary)
                     Text("Los pesos son estimaciones tuyas, no mediciones. Sin precio de venta por pieza, no se puede calcular ganancia o pérdida.").font(.footnote).foregroundColor(.secondary)
                 }
                 Section("Productos a simular") {
@@ -247,9 +274,7 @@ struct SimulatorView: View {
         } else if let items = parsedItems, let result = try? BusinessRules.calculate(items: items, actualPackageWeightLb: nil, config: store.data.config) {
             VStack(alignment: .leading, spacing: 12) {
                 let totalSellablePieces = items.reduce(0.0) { $0 + Double($1.qty) * Double($1.piecesPerUnit) }
-                if preferences.mode == .advanced {
-                    KeyValueRow(title: "Peso estimado del envío", value: "\(UIFormat.number(result.shippingWeightLb, digits: 4)) lb")
-                }
+                KeyValueRow(title: "Peso estimado del envío", value: "\(UIFormat.number(result.shippingWeightLb, digits: 4)) lb")
                 if preferences.mode == .advanced && result.shippingWeightLb > 1.5 {
                     Text("El estimado supera 1.5 lb, por encima de tu rango habitual. Revisa peso por pieza, piezas por paquete y cantidad; no se bloquea el cálculo.")
                         .font(.footnote).foregroundColor(.orange)
@@ -284,13 +309,16 @@ struct SimulatorView: View {
                         Text(item.name).font(.subheadline.weight(.semibold))
                         KeyValueRow(title: "Paquetes comprados", value: "\(item.qty)")
                         KeyValueRow(title: "Piezas vendibles", value: UIFormat.number(piecesInLot, digits: 0))
+                        if preferences.mode == .simple {
+                            KeyValueRow(title: "Peso usado por pieza", value: "\(UIFormat.number(pieceWeightLb, digits: 4)) lb")
+                        }
                         if preferences.mode == .advanced {
                             KeyValueRow(title: "Peso estimado por pieza", value: "\(UIFormat.number(pieceWeightLb, digits: 4)) lb")
                             KeyValueRow(title: "Peso estimado por paquete", value: "\(UIFormat.number(packageWeightLb, digits: 4)) lb")
                             Divider()
-                            KeyValueRow(title: "Producto / pieza", value: UIFormat.cupPrecise(productCostPerPiece))
-                            KeyValueRow(title: "Flete / pieza", value: UIFormat.cupPrecise(freightPerPiece))
                         }
+                        KeyValueRow(title: "Mercancía / pieza", value: UIFormat.cupPrecise(productCostPerPiece))
+                        KeyValueRow(title: "Flete / pieza", value: UIFormat.cupPrecise(freightPerPiece))
                         KeyValueRow(title: "Costo estimado / pieza", value: UIFormat.cupPrecise(costPerPiece))
                             .font(.headline)
                         KeyValueRow(title: "Equilibrio mínimo / pieza", value: UIFormat.cupMinimum(costPerPiece))
