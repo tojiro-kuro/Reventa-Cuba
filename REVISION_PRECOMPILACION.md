@@ -29,5 +29,6 @@
 ## Estado de verificación
 
 - Comprobaciones estructurales, escenarios aritméticos conocidos y `unzip -t`: aprobados. No sustituyen una compilación Swift ni prueba en dispositivo.
-- `xcodebuild` / GitHub Actions: no ejecutado; este entorno no dispone de Xcode/macOS. La validación de compilación corresponde al agente compilador.
+- La build de CI falló primero porque el proyecto Xcode buscaba seis archivos Swift en la raíz de `ReventaCuba/`, aunque están en `Models/`, `Storage/` y `Views/`. Se corrigieron los grupos/rutas del `project.pbxproj` en esta revisión; la comprobación de correspondencia de rutas estáticas pasa.
+- `xcodebuild` no está disponible en este entorno. La compilación de esta revisión corregida sigue pendiente del agente compilador; no se afirma compilación ni prueba en iPhone.
 - Prueba visual y funcional en iPhone: pendiente.

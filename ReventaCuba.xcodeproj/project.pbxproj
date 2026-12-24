@@ -34,8 +34,11 @@
 
 /* Begin PBXGroup section */
 		D10000000000000000000001 = {isa = PBXGroup; children = (D10000000000000000000002 /* ReventaCuba */, D10000000000000000000003 /* Products */); sourceTree = "<group>"; };
-		D10000000000000000000002 /* ReventaCuba */ = {isa = PBXGroup; children = (B10000000000000000000001, B10000000000000000000002, B10000000000000000000003, B10000000000000000000004, B10000000000000000000005, B10000000000000000000006, B10000000000000000000007, B10000000000000000000008); path = ReventaCuba; sourceTree = "<group>"; };
+		D10000000000000000000002 /* ReventaCuba */ = {isa = PBXGroup; children = (B10000000000000000000001 /* ReventaCubaApp.swift */, D10000000000000000000004 /* Models */, D10000000000000000000005 /* Storage */, D10000000000000000000006 /* Views */, B10000000000000000000008 /* Assets.xcassets */); path = ReventaCuba; sourceTree = "<group>"; };
 		D10000000000000000000003 /* Products */ = {isa = PBXGroup; children = (B10000000000000000000009); name = Products; sourceTree = "<group>"; };
+		D10000000000000000000004 /* Models */ = {isa = PBXGroup; children = (B10000000000000000000002 /* BusinessModels.swift */, B10000000000000000000003 /* BusinessRules.swift */); path = Models; sourceTree = "<group>"; };
+		D10000000000000000000005 /* Storage */ = {isa = PBXGroup; children = (B10000000000000000000004 /* BusinessStore.swift */); path = Storage; sourceTree = "<group>"; };
+		D10000000000000000000006 /* Views */ = {isa = PBXGroup; children = (B10000000000000000000005 /* InventoryOrdersViews.swift */, B10000000000000000000006 /* PurchaseSimulatorViews.swift */, B10000000000000000000007 /* SettingsView.swift */); path = Views; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
