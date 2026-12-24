@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     private enum SettingsAlert: Int, Identifiable { case reset, importBackup; var id: Int { rawValue } }
     @EnvironmentObject var store: BusinessStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var rate = ""
     @State private var tax = ""
     @State private var goal = ""
@@ -23,18 +24,36 @@ struct SettingsView: View {
                 if store.protectedLoadFailure {
                     Section { Label("Los datos locales no se pudieron leer. No se sobrescribirán; importa un respaldo válido.", systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange) }
                 }
+                Section("Interfaz") {
+                    Toggle("Animaciones sutiles", isOn: Binding(
+                        get: { store.data.config.effects },
+                        set: { enabled in
+                            AppMotion.perform(!reduceMotion && enabled) {
+                                _ = store.updateConfig { $0.effects = enabled }
+                            }
+                        }
+                    ))
+                    Text("Suaviza cambios en listas y métricas. También activa una vibración ligera al confirmar; iOS puede limitar animaciones con Reducir movimiento.")
+                        .font(.footnote).foregroundColor(.secondary)
+                    Toggle("Sonido de confirmación", isOn: Binding(
+                        get: { store.data.config.sound },
+                        set: { enabled in _ = store.updateConfig { $0.sound = enabled } }
+                    ))
+                    Text("Tono corto y discreto al guardar o completar una acción. Está apagado de forma predeterminada.")
+                        .font(.footnote).foregroundColor(.secondary)
+                }
                 Section("Moneda y envío") {
                     TextField("Tasa: CUP por 1 USD", text: $rate).keyboardType(.decimalPad)
                     Text("Guardada: \(store.data.config.rateUpdatedAt)").font(.caption).foregroundColor(.secondary)
                     TextField("Tarifa de envío por libra (USD/lb)", text: $tax).keyboardType(.decimalPad)
-                    Button("Guardar tasa y tarifa") { saveMainSettings() }
+                    Button("Guardar tasa y tarifa") { AppMotion.perform(!reduceMotion && store.data.config.effects) { saveMainSettings() } }
                 }
                 Section("Pesos estimados por unidad") {
                     Text("Estos valores los defines tú. Son estimaciones, no pesos comprobados. Una vez configurados, la cantidad multiplica el peso de una unidad.").font(.footnote).foregroundColor(.secondary)
                     TextField("Ligero · libras por unidad", text: $light).keyboardType(.decimalPad)
                     TextField("Normal · libras por unidad", text: $normal).keyboardType(.decimalPad)
                     TextField("Pesado · libras por unidad", text: $heavy).keyboardType(.decimalPad)
-                    Button("Guardar estimaciones de peso") { saveWeights() }
+                    Button("Guardar estimaciones de peso") { AppMotion.perform(!reduceMotion && store.data.config.effects) { saveWeights() } }
                     if !store.data.config.weightEstimates.complete {
                         Text("Falta completar las tres categorías para usar el cálculo de flete por producto.").font(.caption).foregroundColor(.orange)
                     }
@@ -42,8 +61,13 @@ struct SettingsView: View {
                 Section("Meta") {
                     TextField("Meta mensual de ganancia (CUP)", text: $goal).keyboardType(.decimalPad)
                     Button("Guardar meta") {
-                        guard let value = UIFormat.parse(goal), value >= 0 else { localMessage = "La meta debe ser un número igual o mayor que cero."; return }
-                        _ = store.updateConfig { $0.goal = value }
+                        AppMotion.perform(!reduceMotion && store.data.config.effects) {
+                            guard let value = UIFormat.parse(goal), value.isFinite, value >= 0 else {
+                                localMessage = "La meta debe ser un número igual o mayor que cero."
+                                return
+                            }
+                            _ = store.updateConfig { $0.goal = value }
+                        }
                     }
                 }
                 Section("Respaldos entre teléfonos") {
@@ -62,6 +86,7 @@ struct SettingsView: View {
                 if let msg = localMessage { Section { Text(msg).foregroundColor(.orange) } }
                 ErrorBanner()
             }
+            .keyboardDismissToolbar()
             .navigationTitle("Ajustes")
             .onAppear(perform: fillFields)
             .fileExporter(isPresented: $showExporter, document: exportDocument, contentType: .json,
@@ -100,12 +125,18 @@ struct SettingsView: View {
         heavy = store.data.config.weightEstimates.heavyLb.map { UIFormat.number($0) } ?? ""
     }
     private func saveMainSettings() {
-        guard let r = UIFormat.parse(rate), r > 0, let t = UIFormat.parse(tax), t >= 0 else { localMessage = "La tasa debe ser mayor que cero y la tarifa no puede ser negativa."; return }
+        guard let r = UIFormat.parse(rate), r.isFinite, r > 0,
+              let t = UIFormat.parse(tax), t.isFinite, t >= 0 else {
+            localMessage = "La tasa debe ser mayor que cero y la tarifa no puede ser negativa."
+            return
+        }
         _ = store.updateConfig { config in config.rate = r; config.taxPerLb = t; config.rateUpdatedAt = DateStamp.today }
         localMessage = nil
     }
     private func saveWeights() {
-        guard let l = UIFormat.parse(light), l > 0, let n = UIFormat.parse(normal), n > 0, let h = UIFormat.parse(heavy), h > 0,
+        guard let l = UIFormat.parse(light), l.isFinite, l > 0,
+              let n = UIFormat.parse(normal), n.isFinite, n > 0,
+              let h = UIFormat.parse(heavy), h.isFinite, h > 0,
               l < n, n < h else {
             localMessage = "Ingresa tres pesos mayores que cero y en orden: ligero < normal < pesado."
             return

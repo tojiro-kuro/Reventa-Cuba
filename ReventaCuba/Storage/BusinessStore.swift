@@ -7,6 +7,7 @@ final class BusinessStore: ObservableObject {
     @Published private(set) var lastError: String?
     @Published private(set) var lastSaved = ""
     @Published private(set) var protectedLoadFailure = false
+    @Published private(set) var isLoading = true
 
     private let fileURL: URL
     private let encoder: JSONEncoder
@@ -14,24 +15,42 @@ final class BusinessStore: ObservableObject {
 
     init(fileManager: FileManager = .default) {
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        try? fileManager.createDirectory(at: base, withIntermediateDirectories: true)
         fileURL = base.appendingPathComponent("reventa-cuba-data.json")
         encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if fileManager.fileExists(atPath: fileURL.path) {
-            do {
-                let stored = try Data(contentsOf: fileURL)
-                let decoded = try decoder.decode(BusinessData.self, from: stored)
-                try BusinessRules.validate(decoded)
-                data = decoded
-                let attributes = try? fileManager.attributesOfItem(atPath: fileURL.path)
-                if let date = attributes?[.modificationDate] as? Date { lastSaved = Self.dateTime(date) }
-            } catch {
-                protectedLoadFailure = true
-                lastError = "Hay un archivo de datos que no se pudo leer. No se reemplazará automáticamente; importa un respaldo válido."
+
+        // Keep disk access, JSON decoding and validation off the main thread so
+        // the first frame is responsive even when the local backup is large.
+        let loadURL = fileURL
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            try? fileManager.createDirectory(at: base, withIntermediateDirectories: true)
+            var loadedData: BusinessData?
+            var savedModificationDate: Date?
+            var failureMessage: String?
+            var failedToLoad = false
+
+            if fileManager.fileExists(atPath: loadURL.path) {
+                do {
+                    let stored = try Data(contentsOf: loadURL)
+                    let decoded = try JSONDecoder().decode(BusinessData.self, from: stored)
+                    try BusinessRules.validate(decoded)
+                    loadedData = decoded
+                    let attributes = try? fileManager.attributesOfItem(atPath: loadURL.path)
+                    savedModificationDate = attributes?[.modificationDate] as? Date
+                } catch {
+                    failedToLoad = true
+                    failureMessage = "Hay un archivo de datos que no se pudo leer. No se reemplazará automáticamente; importa un respaldo válido."
+                }
             }
-        } else {
-            data = BusinessData()
+
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if let loadedData = loadedData { self.data = loadedData }
+                self.lastSaved = savedModificationDate.map { Self.dateTime($0) } ?? ""
+                self.protectedLoadFailure = failedToLoad
+                self.lastError = failureMessage
+                self.isLoading = false
+            }
         }
     }
 
@@ -119,7 +138,7 @@ final class BusinessStore: ObservableObject {
         }
     }
 
-    func updateProduct(productID: String, quantity: Int? = nil, weightTier: WeightTier? = nil) -> Bool {
+    func updateProduct(productID: String, quantity: Int? = nil, weightTier: WeightTier? = nil, clearWeightTier: Bool = false) -> Bool {
         commit { state in
             guard let i = state.products.firstIndex(where: { $0.id == productID }) else { throw BusinessRuleError.missingProduct }
             if let q = quantity {
@@ -128,6 +147,7 @@ final class BusinessStore: ObservableObject {
                 state.products[i].qty = q
             }
             if let tier = weightTier { state.products[i].weightTier = tier }
+            else if clearWeightTier { state.products[i].weightTier = nil }
         }
     }
 

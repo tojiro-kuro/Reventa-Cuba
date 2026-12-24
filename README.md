@@ -4,7 +4,8 @@ Proyecto nativo para iOS 15 o posterior, pensado para compilarse en GitHub Actio
 
 ## Estado actual
 
-- Interfaz nativa SwiftUI en español con Inicio, Compras, Inventario, Pedidos y Ajustes.
+- Interfaz nativa SwiftUI en español con Inicio, Compras, Inventario, Pedidos y Ajustes; sigue la apariencia clara/oscura del sistema y usa gestos de deslizamiento nativos para acciones frecuentes.
+- Al iniciar, la lectura y validación del respaldo local se realizan en segundo plano; se presenta un indicador accesible mientras los datos terminan de cargar, en lugar de bloquear la interfaz. Los accesos rápidos evitan materiales translúcidos y desenfoques costosos para favorecer la respuesta en dispositivos antiguos.
 - Persistencia JSON local protegida contra reemplazar silenciosamente un archivo que no se pueda leer.
 - Importar/exportar respaldo JSON usando Archivos; mantiene los campos principales compatibles con los respaldos Android existentes. La importación reemplaza los datos del teléfono solo tras confirmación.
 - Simulador y compras admiten varios productos, cantidades, categorías de peso y distribución del flete por peso estimado.
@@ -23,6 +24,19 @@ Proyecto nativo para iOS 15 o posterior, pensado para compilarse en GitHub Actio
 
 GitHub documenta que sus runners macOS estándar son gratuitos para repositorios públicos. Usa el runner estándar `macos-latest`, no un runner “larger”. El artefacto se conserva siete días para no acumular almacenamiento.
 
+## Mejoras agrupadas antes de compilar
+
+Esta revisión se preparó como un solo lote, no como compilaciones por cada retoque:
+
+- Todas las pantallas con formularios tienen un botón **Listo** para cerrar el teclado numérico/decimal.
+- Inicio ofrece accesos directos a compra, producto, pedido, simulador e inventario/venta; las listas de compras, inventario y pedidos tienen búsqueda y estados vacíos claros.
+- El resaltado de los accesos rápidos aparece en el punto exacto del toque y sigue el dedo durante la presión; cambios de estado nacen desde su borde contextual. Se añadieron transiciones y feedback moderados, respetando **Reducir movimiento**; los editores de artículos conservan identidad estable al insertar o borrar filas. Compras, pedidos e inventario incluyen atajos por deslizamiento. En Ajustes se pueden apagar animaciones/vibración ligera y habilitar por separado un tono breve de confirmación (apagado por defecto).
+- El resumen de ventas y de reservas evita varios recorridos repetidos por las colecciones en la misma pantalla.
+- Los formularios validan entradas antes de guardar (incluidos peso real, meta, precio local y anticipo), explican errores y no cierran la pantalla si una operación no se guardó.
+- Se puede quitar la categoría de peso de un producto manual sin alterar el resto de sus datos. No se cambió el cálculo del flete, las compras históricas ni el formato del respaldo.
+
+`REVISION_PRECOMPILACION.md` contiene una lista de pruebas para ejecutar después de la compilación. La validación de esta actualización se ejecuta con GitHub Actions (runner estándar `macos-latest`); compilar en Actions **no** equivale a haber probado la app en el iPhone.
+
 ## Descargar el IPA en Windows 10 y pasarlo al iPhone (TrollStore)
 
 1. En el repositorio, abre la pestaña **Actions** y entra en la ejecución **Build iOS IPA for TrollStore** terminada en verde (✓).
@@ -35,7 +49,7 @@ GitHub documenta que sus runners macOS estándar son gratuitos para repositorios
 
 - El IPA se compila para dispositivo iOS (arm64), no para simulador.
 - Deployment target: iOS 15.0; el dispositivo indicado por el usuario es iOS 15.8.8 con TrollStore y Dopamine.
-- La compilación real la hace GitHub Actions con el runner estándar `macos-latest` y `xcodebuild` para `iphoneos` (dispositivo, arm64) sin firma de Apple (`CODE_SIGNING_ALLOWED=NO`), apta para que TrollStore la firme al instalar. **Descarga el IPA solo desde una ejecución de Actions terminada en verde (✓)**; hasta que esa ejecución termine sin errores y el IPA se pruebe en el iPhone, considéralo código fuente preparado, no una app verificada en el dispositivo.
+- El sandbox de esta sesión no tiene macOS/Xcode, por lo que aquí no puedo ejecutar `xcodebuild`. El workflow en GitHub es quien hará la primera compilación real. Hasta que esa ejecución termine sin errores y el IPA se pruebe en el iPhone, este proyecto es **código fuente preparado, no una app compilada/verificada**.
 - La APK Android no se modifica. Este proyecto iOS usa Swift para que pueda compilarse sin tocarla. El proyecto Android conserva su lógica Rust/JNI; unificar el núcleo Rust con la app iOS queda como una fase posterior para reducir divergencias.
 - Los pesos de categoría quedan inicialmente sin configurar a propósito: introduce tus propias estimaciones en Ajustes antes de simular o guardar compras nuevas. Así no se confunde una suposición de la app con un dato real.
 
@@ -47,3 +61,4 @@ GitHub documenta que sus runners macOS estándar son gratuitos para repositorios
 - `ReventaCuba/Views/` — pantallas SwiftUI.
 - `.github/workflows/build-ipa.yml` — compilación macOS y empaquetado IPA.
 - `ANDROID_BACKLOG.md` — correcciones aprobadas para retomar después en la APK.
+- `REVISION_PRECOMPILACION.md` — lista de pruebas manuales tras compilar.

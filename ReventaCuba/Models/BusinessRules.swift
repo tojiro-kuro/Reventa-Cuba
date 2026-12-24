@@ -114,6 +114,13 @@ enum BusinessRules {
         if ratio >= 0.10 { return "Ajustado" }
         return "No rentable con esos datos"
     }
+    static func reservationsByProduct(orders: [BusinessOrder]) -> [String: Int] {
+        orders.reduce(into: [String: Int]()) { counts, order in
+            guard !["entregado", "cancelado"].contains(order.status) else { return }
+            counts[order.productId, default: 0] += max(0, order.qty)
+        }
+    }
+
     static func reserved(productID: String, orders: [BusinessOrder]) -> Int {
         orders.filter { $0.productId == productID && !["entregado", "cancelado"].contains($0.status) }
             .reduce(0) { $0 + max(0, $1.qty) }

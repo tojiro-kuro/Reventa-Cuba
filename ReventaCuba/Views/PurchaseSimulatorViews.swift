@@ -48,11 +48,13 @@ private struct PurchaseLineEditor: View {
         }
         .textInputAutocapitalization(.sentences)
         .padding(.vertical, 5)
+        .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
     }
 }
 
 struct PurchaseFormView: View {
     @EnvironmentObject var store: BusinessStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @State private var purchaseName = ""
     @State private var actualWeight = ""
@@ -64,17 +66,18 @@ struct PurchaseFormView: View {
                 Section("Paquete") {
                     TextField("Nombre de la compra", text: $purchaseName)
                     TextField("Peso REAL del paquete en lb (opcional)", text: $actualWeight).keyboardType(.decimalPad)
+                    if !actualWeightValid { Text("El peso real debe ser mayor que cero; si no lo sabes, déjalo vacío.").font(.caption).foregroundColor(.orange) }
                     Text("Si lo sabes, se usa para calcular el flete total. Si no, se estima sumando el peso por unidad de cada producto × cantidad.").font(.footnote).foregroundColor(.secondary)
                 }
                 Section("Artículos del paquete") {
-                    ForEach(lines.indices, id: \.self) { index in
-                        PurchaseLineEditor(line: $lines[index], index: index, removable: lines.count > 1) {
-                            let id = lines[index].id
-                            lines.removeAll { $0.id == id }
+                    ForEach(lines) { line in
+                        let index = lines.firstIndex(where: { $0.id == line.id }) ?? 0
+                        PurchaseLineEditor(line: binding(for: line.id), index: index, removable: lines.count > 1) {
+                            AppMotion.perform(!reduceMotion && store.data.config.effects) { lines.removeAll { $0.id == line.id } }
                         }
                         if index < lines.count - 1 { Divider() }
                     }
-                    Button { lines.append(DraftLine()) } label: { Label("Añadir otro producto", systemImage: "plus.circle") }
+                    Button { AppMotion.perform(!reduceMotion && store.data.config.effects) { lines.append(DraftLine()) } } label: { Label("Añadir otro producto", systemImage: "plus.circle") }
                 }
                 Section {
                     if !store.data.config.weightEstimates.complete {
@@ -83,23 +86,43 @@ struct PurchaseFormView: View {
                     ErrorBanner()
                 }
             }
+            .keyboardDismissToolbar()
             .navigationTitle("Nueva compra")
             .navigationBarItems(leading: Button("Cancelar") { dismiss() }, trailing: Button("Guardar") { save() }.disabled(!canSave))
         }.navigationViewStyle(.stack)
     }
+    private func binding(for id: UUID) -> Binding<DraftLine> {
+        guard let index = lines.firstIndex(where: { $0.id == id }) else { return .constant(DraftLine()) }
+        return $lines[index]
+    }
+
     private var validLines: [PurchaseItem] { lines.compactMap { $0.item() } }
+    private var actualWeightValid: Bool {
+        actualWeight.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (UIFormat.parse(actualWeight).map { $0.isFinite && $0 > 0 } ?? false)
+    }
     private var canSave: Bool {
-        !purchaseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && validLines.count == lines.count && store.data.config.weightEstimates.complete
+        !purchaseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && validLines.count == lines.count &&
+            store.data.config.weightEstimates.complete && actualWeightValid
     }
     private func save() {
-        let packageWeight = actualWeight.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : UIFormat.parse(actualWeight)
-        if !actualWeight.isEmpty && packageWeight == nil { return }
-        if store.addPurchase(name: purchaseName.trimmingCharacters(in: .whitespacesAndNewlines), packageWeightLb: packageWeight, items: validLines) { dismiss() }
+        let trimmed = actualWeight.trimmingCharacters(in: .whitespacesAndNewlines)
+        let packageWeight = trimmed.isEmpty ? nil : UIFormat.parse(trimmed)
+        guard actualWeightValid else { return }
+        var saved = false
+        AppMotion.perform(!reduceMotion && store.data.config.effects) {
+            saved = store.addPurchase(name: purchaseName.trimmingCharacters(in: .whitespacesAndNewlines),
+                                      packageWeightLb: packageWeight, items: validLines)
+        }
+        if saved {
+            AppFeedback.confirm(effectsEnabled: store.data.config.effects, soundEnabled: store.data.config.sound)
+            dismiss()
+        }
     }
 }
 
 struct SimulatorView: View {
     @EnvironmentObject var store: BusinessStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @State private var lines = [DraftLine()]
     @State private var targetProfit = ""
@@ -112,17 +135,18 @@ struct SimulatorView: View {
                     Text("Las categorías son estimaciones tuyas, no pesos medidos. No se usa un precio de mercado inventado.").font(.footnote).foregroundColor(.secondary)
                 }
                 Section("Productos a simular") {
-                    ForEach(lines.indices, id: \.self) { index in
-                        PurchaseLineEditor(line: $lines[index], index: index, removable: lines.count > 1) {
-                            let id = lines[index].id
-                            lines.removeAll { $0.id == id }
+                    ForEach(lines) { line in
+                        let index = lines.firstIndex(where: { $0.id == line.id }) ?? 0
+                        PurchaseLineEditor(line: binding(for: line.id), index: index, removable: lines.count > 1) {
+                            AppMotion.perform(!reduceMotion && store.data.config.effects) { lines.removeAll { $0.id == line.id } }
                         }
                         if index < lines.count - 1 { Divider() }
                     }
-                    Button { lines.append(DraftLine()) } label: { Label("Añadir producto", systemImage: "plus.circle") }
+                    Button { AppMotion.perform(!reduceMotion && store.data.config.effects) { lines.append(DraftLine()) } } label: { Label("Añadir producto", systemImage: "plus.circle") }
                 }
                 Section("Objetivo (opcional)") {
                     TextField("Ganancia mínima deseada para este lote, CUP", text: $targetProfit).keyboardType(.decimalPad)
+                    if !targetProfitValid { Text("La meta debe ser un número igual o mayor que cero.").font(.caption).foregroundColor(.orange) }
                 }
                 Section {
                     if !store.data.config.weightEstimates.complete {
@@ -133,13 +157,26 @@ struct SimulatorView: View {
                     ErrorBanner()
                 }
             }
+            .keyboardDismissToolbar()
             .navigationTitle("Simulador de compra")
             .navigationBarItems(leading: Button("Cerrar") { dismiss() })
         }.navigationViewStyle(.stack)
     }
 
+    private func binding(for id: UUID) -> Binding<DraftLine> {
+        guard let index = lines.firstIndex(where: { $0.id == id }) else { return .constant(DraftLine()) }
+        return $lines[index]
+    }
+
+    private var targetProfitValid: Bool {
+        let trimmed = targetProfit.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || (UIFormat.parse(trimmed).map { $0.isFinite && $0 >= 0 } ?? false)
+    }
+
     @ViewBuilder private var resultView: some View {
-        if let items = parsedItems, let result = try? BusinessRules.calculate(items: items, actualPackageWeightLb: nil, config: store.data.config) {
+        if !targetProfitValid {
+            Text("Corrige la meta para ver el cálculo completo.").font(.footnote).foregroundColor(.orange)
+        } else if let items = parsedItems, let result = try? BusinessRules.calculate(items: items, actualPackageWeightLb: nil, config: store.data.config) {
             VStack(alignment: .leading, spacing: 10) {
                 KeyValueRow(title: "Peso estimado del paquete", value: "\(UIFormat.number(result.estimatedWeightLb)) lb")
                 KeyValueRow(title: "Envío estimado", value: UIFormat.cup(result.shippingCUP))
