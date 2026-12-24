@@ -12,7 +12,7 @@ enum BusinessRuleError: LocalizedError {
         case .invalid(let message): return message
         case .weightsNotConfigured: return "Configura en Ajustes el peso estimado en lb por pieza para ligero, normal y pesado. Son referencias editables, no pesos medidos."
         case .missingProduct: return "No se encontró el producto asociado."
-        case .notEnoughStock: return "No hay unidades disponibles suficientes."
+        case .notEnoughStock: return "No hay piezas disponibles suficientes."
         case .protectedData: return "Los datos existentes no se pudieron leer. Importa un respaldo válido antes de guardar."
         }
     }
@@ -33,8 +33,7 @@ enum BusinessRules {
         guard price.isFinite, price > 0, quantity > 0 else { return 0 }
         let exchange = currency == "USD" ? rate : 1
         guard exchange.isFinite, exchange > 0 else { return 0 }
-        let value = price * exchange * Double(quantity)
-        return value.isFinite ? value : 0
+        return price * exchange * Double(quantity)
     }
 
     static func shippingCost(weightLb: Double, ratePerLbUSD: Double, exchangeRate: Double) -> Double {
@@ -60,15 +59,16 @@ enum BusinessRules {
         var lineWeights: [Double] = []
         var lineValues: [Double] = []
         for item in items {
-            guard item.price > 0, item.price.isFinite, item.qty > 0, item.piecesPerUnit > 0 else {
-                throw BusinessRuleError.invalid("Cada producto necesita precio, paquetes y piezas por paquete válidos.")
+            guard item.price > 0, item.price.isFinite, item.qty > 0, item.piecesPerUnit > 0,
+                  item.currency == "USD" || item.currency == "CUP" else {
+                throw BusinessRuleError.invalid("Cada producto necesita precio, moneda, paquetes y piezas por paquete válidos.")
             }
             guard let tier = item.weightTier, let eachLb = config.weightEstimates.pounds(for: tier), eachLb > 0 else {
                 throw BusinessRuleError.invalid("Selecciona ligero, normal/mediano o pesado por pieza para cada producto.")
             }
             let value = lineValue(price: item.price, currency: item.currency, rate: exchangeRate, quantity: item.qty)
             let weight = eachLb * Double(item.piecesPerUnit) * Double(item.qty)
-            guard value.isFinite, weight.isFinite, weight > 0 else { throw BusinessRuleError.invalid("No se pudo calcular el peso o costo de un producto.") }
+            guard value.isFinite, value > 0, weight.isFinite, weight > 0 else { throw BusinessRuleError.invalid("No se pudo calcular el peso o costo de un producto; revisa cantidades y precios.") }
             totalMerchandise += value
             lineValues.append(value)
             lineWeights.append(weight)
@@ -77,6 +77,7 @@ enum BusinessRules {
         let shippingWeight = actualPackageWeightLb ?? estimatedWeight
         guard estimatedWeight > 0, estimatedWeight.isFinite else { throw BusinessRuleError.weightsNotConfigured }
         let shippingTotal = shippingCost(weightLb: shippingWeight, ratePerLbUSD: perLb, exchangeRate: exchangeRate)
+        guard shippingTotal.isFinite, shippingTotal >= 0 else { throw BusinessRuleError.invalid("El flete calculado excede el rango que puede manejarse.") }
         let total = totalMerchandise + shippingTotal
         let shares = lineWeights.map { shippingTotal * $0 / estimatedWeight }
         var unitCosts: [Double] = []
@@ -90,8 +91,68 @@ enum BusinessRules {
                                    itemShippingShares: shares)
     }
 
+    static func multipliedCount(_ count: Int, by multiplier: Int) throws -> Int {
+        guard count >= 0, multiplier > 0 else {
+            throw BusinessRuleError.invalid("La cantidad de paquetes y piezas por paquete debe ser válida.")
+        }
+        let (result, overflow) = count.multipliedReportingOverflow(by: multiplier)
+        guard !overflow else { throw BusinessRuleError.invalid("La cantidad de piezas excede el límite que puede manejarse.") }
+        return result
+    }
+
+    /// Schema 4 changes inventory, sales, and order quantities from packages to individual pieces.
+    /// Purchases remain package-based; historical sale totals and order deposits are preserved.
+    @discardableResult
+    static func migrateToCurrentSchema(_ data: inout BusinessData) throws -> Bool {
+        guard data.schemaVersion <= BusinessData.currentSchemaVersion else {
+            throw BusinessRuleError.invalid("Este respaldo fue creado por una versión más nueva de la app. Actualiza la app antes de abrirlo.")
+        }
+        guard data.schemaVersion < BusinessData.currentSchemaVersion else { return false }
+
+        let piecesByProduct = Dictionary(data.products.map { ($0.id, $0.piecesPerUnit) }, uniquingKeysWith: { first, _ in first })
+        for index in data.products.indices {
+            let old = data.products[index]
+            let pieces = old.piecesPerUnit
+            guard pieces > 0 else { throw BusinessRuleError.invalid("Un producto tiene piezas por paquete inválidas; no se migraron los datos.") }
+            let newQuantity = try multipliedCount(old.qty, by: pieces)
+            let newSold = try multipliedCount(old.sold, by: pieces)
+            let pieceCost = old.costCUP / Double(pieces)
+            let pieceMarket = old.marketPriceCUP > 0 ? old.marketPriceCUP / Double(pieces) : old.marketPriceCUP
+            data.products[index].qty = newQuantity
+            data.products[index].sold = newSold
+            data.products[index].costCUP = pieceCost
+            data.products[index].marketPriceCUP = pieceMarket
+            data.products[index].suggestedPriceCUP = suggestedPrice(pieceCost, category: old.category)
+        }
+
+        for index in data.orders.indices {
+            let old = data.orders[index]
+            let pieces = piecesByProduct[old.productId] ?? max(1, old.piecesPerUnit)
+            let newQuantity = try multipliedCount(old.qty, by: pieces)
+            let piecePrice = old.price / Double(pieces)
+            data.orders[index].qty = newQuantity
+            data.orders[index].price = piecePrice
+            data.orders[index].piecesPerUnit = pieces
+        }
+        for index in data.sales.indices {
+            let old = data.sales[index]
+            let pieces = piecesByProduct[old.productId] ?? max(1, old.piecesPerUnit)
+            let newQuantity = try multipliedCount(old.qty, by: pieces)
+            let piecePrice = old.unitPriceCUP / Double(pieces)
+            data.sales[index].qty = newQuantity
+            data.sales[index].unitPriceCUP = piecePrice
+            data.sales[index].piecesPerUnit = pieces
+            // revenue and profit are historical totals; leave them byte-for-byte equivalent in meaning.
+        }
+        data.schemaVersion = BusinessData.currentSchemaVersion
+        return true
+    }
+
     static func availableStock(quantity: Int, sold: Int, reserved: Int) -> Int {
-        max(0, max(0, quantity) - max(0, sold) - max(0, reserved))
+        let stock = max(0, quantity)
+        let used = max(0, sold).addingReportingOverflow(max(0, reserved))
+        if used.overflow || used.partialValue >= stock { return 0 }
+        return stock - used.partialValue
     }
     static func profit(unitPrice: Double, unitCost: Double, quantity: Int) -> Double {
         guard unitPrice.isFinite, unitCost.isFinite, quantity > 0 else { return 0 }
@@ -103,6 +164,7 @@ enum BusinessRules {
         let folded = category.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
         let factor: Double = folded == "ropa" ? 2.2 : folded == "electronica" ? 2.0 : folded == "hogar" ? 2.2 : 2.5
         let based = raw * factor
+        guard based.isFinite else { return 0 }
         let step = based < 1000 ? 50.0 : based < 5000 ? 100.0 : 500.0
         return (based / step).rounded() * step
     }
@@ -121,24 +183,74 @@ enum BusinessRules {
     static func reservationsByProduct(orders: [BusinessOrder]) -> [String: Int] {
         orders.reduce(into: [String: Int]()) { counts, order in
             guard !["entregado", "cancelado"].contains(order.status) else { return }
-            counts[order.productId, default: 0] += max(0, order.qty)
+            counts[order.productId] = saturatedAdd(counts[order.productId, default: 0], max(0, order.qty))
         }
+    }
+
+    static func saturatedAdd(_ left: Int, _ right: Int) -> Int {
+        let (sum, overflow) = max(0, left).addingReportingOverflow(max(0, right))
+        return overflow ? Int.max : sum
     }
 
     static func reserved(productID: String, orders: [BusinessOrder]) -> Int {
         orders.filter { $0.productId == productID && !["entregado", "cancelado"].contains($0.status) }
-            .reduce(0) { $0 + max(0, $1.qty) }
+            .reduce(0) { saturatedAdd($0, max(0, $1.qty)) }
     }
     static func available(product: Product, orders: [BusinessOrder]) -> Int {
         availableStock(quantity: product.qty, sold: product.sold,
                        reserved: reserved(productID: product.id, orders: orders))
     }
     static func validate(_ data: BusinessData) throws {
-        guard data.config.rate.isFinite, data.config.rate > 0,
+        guard data.schemaVersion == BusinessData.currentSchemaVersion,
+              data.config.rate.isFinite, data.config.rate > 0,
               data.config.taxPerLb.isFinite, data.config.taxPerLb >= 0,
+              data.config.goal.isFinite, data.config.goal >= 0,
               data.purchases.count < 100_000, data.products.count < 100_000,
               data.orders.count < 100_000, data.sales.count < 100_000 else {
-            throw BusinessRuleError.invalid("La tasa, tarifa o estructura del respaldo no es válida.")
+            throw BusinessRuleError.invalid("La versión, configuración o estructura del respaldo no es válida.")
+        }
+        for estimate in [data.config.weightEstimates.lightLb, data.config.weightEstimates.normalLb, data.config.weightEstimates.heavyLb].compactMap({ $0 }) {
+            guard estimate.isFinite, estimate > 0 else { throw BusinessRuleError.invalid("Las estimaciones de peso deben ser mayores que cero.") }
+        }
+        for product in data.products {
+            guard product.qty >= 0, product.sold >= 0, product.piecesPerUnit > 0,
+                  product.costCUP.isFinite, product.costCUP >= 0,
+                  product.marketPriceCUP.isFinite, product.marketPriceCUP >= 0,
+                  product.suggestedPriceCUP.isFinite, product.suggestedPriceCUP >= 0 else {
+                throw BusinessRuleError.invalid("Un producto del respaldo contiene cantidades o precios no válidos.")
+            }
+        }
+        for order in data.orders {
+            let total = order.price * Double(order.qty)
+            guard order.qty >= 0, order.piecesPerUnit > 0,
+                  order.price.isFinite, order.price >= 0, order.deposit.isFinite, order.deposit >= 0,
+                  total.isFinite, order.deposit <= total else {
+                throw BusinessRuleError.invalid("Un pedido del respaldo contiene cantidades o importes no válidos.")
+            }
+        }
+        for sale in data.sales {
+            guard sale.qty >= 0, sale.piecesPerUnit > 0,
+                  sale.unitPriceCUP.isFinite, sale.unitPriceCUP >= 0,
+                  sale.revenue.isFinite, sale.revenue >= 0, sale.profit.isFinite else {
+                throw BusinessRuleError.invalid("Una venta del respaldo contiene cantidades o importes no válidos.")
+            }
+        }
+        for purchase in data.purchases {
+            guard purchase.exchangeRate.isFinite, purchase.exchangeRate > 0,
+                  purchase.taxPerLb.isFinite, purchase.taxPerLb >= 0,
+                  purchase.totalValueCUP.isFinite, purchase.totalValueCUP >= 0,
+                  purchase.totalShippingCUP.isFinite, purchase.totalShippingCUP >= 0,
+                  purchase.totalCostCUP.isFinite, purchase.totalCostCUP >= 0,
+                  purchase.weightLb.map({ $0.isFinite && $0 > 0 }) ?? true else {
+                throw BusinessRuleError.invalid("Una compra del respaldo contiene tasas, pesos o costos no válidos.")
+            }
+            for item in purchase.items {
+                guard item.price.isFinite, item.price > 0, item.qty > 0, item.piecesPerUnit > 0,
+                      item.marketPriceCUP.isFinite, item.marketPriceCUP >= 0,
+                      item.currency == "USD" || item.currency == "CUP" else {
+                    throw BusinessRuleError.invalid("Un artículo de compra del respaldo contiene datos no válidos.")
+                }
+            }
         }
     }
 }

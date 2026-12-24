@@ -27,7 +27,7 @@ struct InventoryView: View {
                 ForEach(visibleProducts) { p in
                     let reserved = reservationCounts[p.id, default: 0]
                     let available = BusinessRules.availableStock(quantity: p.qty, sold: p.sold, reserved: reserved)
-                    let availableUnitName = p.piecesPerUnit > 1 ? "paquetes" : "unidades"
+                    let availableUnitName = "piezas"
                     Button { selectedProduct = p } label: {
                         VStack(alignment: .leading, spacing: 5) {
                             HStack {
@@ -36,7 +36,7 @@ struct InventoryView: View {
                                 StatusBadge(title: p.marketPriceCUP > 0 ? BusinessRules.verdict(cost: p.costCUP, market: p.marketPriceCUP) : "Precio pendiente",
                                             color: p.marketPriceCUP <= 0 ? .orange : (p.marketPriceCUP > p.costCUP ? .green : .orange))
                             }
-                            Text("Costo \(UIFormat.cup(p.costCUP)) · " + (p.marketPriceCUP > 0 ? "Observado \(UIFormat.cup(p.marketPriceCUP))" : "Orientativo \(UIFormat.cup(p.suggestedPriceCUP))"))
+                            Text("Costo/pieza \(UIFormat.cupPrecise(p.costCUP)) · " + (p.marketPriceCUP > 0 ? "Observado/pieza \(UIFormat.cup(p.marketPriceCUP))" : "Orientativo/pieza \(UIFormat.cup(p.suggestedPriceCUP))"))
                                 .font(.caption).foregroundColor(.secondary)
                             Text("\(available) \(availableUnitName) disponibles · \(reserved) \(availableUnitName) reservadas" + (p.arrived ? "" : " · En camino"))
                                 .font(.caption2).foregroundColor(.secondary)
@@ -79,14 +79,14 @@ struct ProductFormView: View {
                 Section("Producto") {
                     TextField("Nombre", text: $name)
                     Picker("Categoría", selection: $category) { ForEach(["Accesorios", "Ropa", "Electrónica", "Hogar", "Otros"], id: \.self) { Text($0) } }
-                    TextField("Costo real por paquete / unidad (CUP)", text: $cost).keyboardType(.decimalPad)
-                    TextField("Precio local observado por paquete (opcional)", text: $market).keyboardType(.decimalPad)
+                    TextField("Costo real de compra por paquete (CUP)", text: $cost).keyboardType(.decimalPad)
+                    TextField("Precio de venta observado por pieza · opcional (CUP)", text: $market).keyboardType(.decimalPad)
                     if !marketValid { Text("El precio observado debe ser un número igual o mayor que cero.").font(.caption).foregroundColor(.orange) }
                     TextField("Cantidad de paquetes", text: $quantity).keyboardType(.numberPad)
                     TextField("Piezas dentro de cada paquete", text: $piecesPerUnit).keyboardType(.numberPad)
                     tierPicker
                 }
-                Section { Text("La cantidad y los precios son por paquete. Si vendes un solo artículo, deja 1 pieza. Para estimar compras, la categoría de peso se aplica a cada pieza del paquete.").font(.footnote).foregroundColor(.secondary) }
+                Section { Text("La cantidad y el costo de compra son por paquete. El precio local se registra por pieza, porque las piezas se venden por separado; el inventario convertirá automáticamente los paquetes en piezas disponibles.").font(.footnote).foregroundColor(.secondary) }
                 ErrorBanner()
             }
             .keyboardDismissToolbar()
@@ -147,16 +147,15 @@ struct ProductDetailView: View {
         NavigationView {
             Form {
                 if let p = product {
-                    let productCountUnit = p.piecesPerUnit > 1 ? "paquetes" : "unidades"
                     Section(p.name) {
-                        KeyValueRow(title: "Costo por paquete / unidad", value: UIFormat.cup(p.costCUP))
-                        if p.piecesPerUnit > 1 { KeyValueRow(title: "Piezas por paquete", value: "\(p.piecesPerUnit)") }
-                        KeyValueRow(title: "Precio sugerido (orientativo)", value: UIFormat.cup(p.suggestedPriceCUP))
-                        KeyValueRow(title: "Stock disponible", value: "\(BusinessRules.available(product: p, orders: store.data.orders)) \(productCountUnit)")
+                        KeyValueRow(title: "Costo por pieza", value: UIFormat.cupPrecise(p.costCUP))
+                        if p.piecesPerUnit > 1 { KeyValueRow(title: "Piezas por paquete de compra", value: "\(p.piecesPerUnit)") }
+                        KeyValueRow(title: "Precio sugerido por pieza (orientativo)", value: UIFormat.cup(p.suggestedPriceCUP))
+                        KeyValueRow(title: "Stock disponible", value: "\(BusinessRules.available(product: p, orders: store.data.orders)) piezas")
                     }
-                    Section("Registrar venta") {
-                        TextField(p.piecesPerUnit > 1 ? "Cantidad de paquetes" : "Cantidad", text: $saleQty).keyboardType(.numberPad)
-                        TextField("Precio por paquete / unidad (CUP)", text: $salePrice).keyboardType(.decimalPad)
+                    Section("Registrar venta de piezas") {
+                        TextField("Cantidad de piezas", text: $saleQty).keyboardType(.numberPad)
+                        TextField("Precio de venta por pieza (CUP)", text: $salePrice).keyboardType(.decimalPad)
                         Button("Confirmar venta") {
                             var saved = false
                             AppMotion.perform(!reduceMotion && store.data.config.effects) {
@@ -174,7 +173,7 @@ struct ProductDetailView: View {
                         }
                     }
                     Section("Precio de mercado") {
-                        TextField("Precio local observado (CUP)", text: $newMarket).keyboardType(.decimalPad)
+                        TextField("Precio local observado por pieza (CUP)", text: $newMarket).keyboardType(.decimalPad)
                         Button("Guardar observación de hoy") {
                             var saved = false
                             AppMotion.perform(!reduceMotion && store.data.config.effects) { saved = store.setMarketPrice(productID: p.id, price: UIFormat.parse(newMarket) ?? 0) }
@@ -185,7 +184,7 @@ struct ProductDetailView: View {
                         }
                     }
                     Section("Existencias y peso") {
-                        TextField(p.piecesPerUnit > 1 ? "Cantidad total de paquetes" : "Cantidad total de unidades", text: $newQuantity).keyboardType(.numberPad)
+                        TextField("Cantidad total de piezas en inventario", text: $newQuantity).keyboardType(.numberPad)
                         if !quantityValid { Text("La cantidad debe ser un número entero igual o mayor que cero.").font(.caption).foregroundColor(.orange) }
                         TextField("Piezas dentro de cada paquete", text: $newPiecesPerUnit).keyboardType(.numberPad)
                         if !piecesPerUnitValid { Text("Las piezas por paquete deben ser un entero mayor que cero.").font(.caption).foregroundColor(.orange) }
@@ -263,7 +262,7 @@ struct OrdersView: View {
                                 .id(statusTitle(order.status, order.balance))
                                 .transition(.scale(scale: 0.82, anchor: .trailing).combined(with: .opacity))
                         }
-                        Text("\(order.productName) ×\(order.qty) · \(UIFormat.cup(order.price)) c/u").font(.subheadline)
+                        Text("\(order.productName) · \(order.qty) piezas × \(UIFormat.cup(order.price))/pieza").font(.subheadline)
                         Text("Anticipo \(UIFormat.cup(order.deposit)) · Debe \(UIFormat.cup(order.balance)) · \(order.date)").font(.caption).foregroundColor(.secondary)
                         if order.status != "entregado" && order.status != "cancelado" {
                             HStack {
@@ -339,21 +338,20 @@ struct NewOrderView: View {
         }
     }
     private var selected: Product? { choices.first { $0.id == productID } ?? choices.first }
-    private var selectedQuantityLabel: String { (selected?.piecesPerUnit ?? 1) > 1 ? "Cantidad de paquetes" : "Cantidad" }
-    private var selectedPriceLabel: String { (selected?.piecesPerUnit ?? 1) > 1 ? "Precio por paquete (CUP)" : "Precio por unidad (CUP)" }
+    private var selectedQuantityLabel: String { "Cantidad de piezas" }
+    private var selectedPriceLabel: String { "Precio por pieza (CUP)" }
 
     var body: some View {
         NavigationView {
             Form {
                 if choices.isEmpty {
-                    Text("No hay productos recibidos con unidades disponibles para reservar.").foregroundColor(.secondary)
+                    Text("No hay productos recibidos con piezas disponibles para reservar.").foregroundColor(.secondary)
                 } else {
                     Section("Pedido") {
                         TextField("Cliente", text: $client)
                         Picker("Producto", selection: $productID) {
                             ForEach(choices) { p in
-                                let unitName = p.piecesPerUnit > 1 ? "paquetes" : "unidades"
-                                Text("\(p.name) · quedan \(BusinessRules.available(product: p, orders: store.data.orders)) \(unitName)").tag(p.id)
+                                Text("\(p.name) · quedan \(BusinessRules.available(product: p, orders: store.data.orders)) piezas").tag(p.id)
                             }
                         }
                         TextField(selectedQuantityLabel, text: $quantity).keyboardType(.numberPad)

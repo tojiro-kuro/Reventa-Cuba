@@ -5,35 +5,164 @@ import AVFoundation
 @main
 struct ReventaCubaApp: App {
     @StateObject private var store = BusinessStore()
+    @StateObject private var preferences = UserInterfacePreferences()
     var body: some Scene {
-        WindowGroup { RootTabs().environmentObject(store) }
+        WindowGroup {
+            RootTabs()
+                .environmentObject(store)
+                .environmentObject(preferences)
+        }
     }
 }
 
 struct RootTabs: View {
     @EnvironmentObject private var store: BusinessStore
+    @EnvironmentObject private var preferences: UserInterfacePreferences
     @State private var selectedTab = 0
 
     var body: some View {
-        Group {
-            if store.isLoading {
-                StartupLoadingView()
-            } else {
-                TabView(selection: $selectedTab) {
-                    DeferredView { HomeView { selectedTab = 2 } }
-                        .tabItem { Label("Inicio", systemImage: "house") }.tag(0)
-                    DeferredView { PurchasesView() }
-                        .tabItem { Label("Compras", systemImage: "shippingbox") }.tag(1)
-                    DeferredView { InventoryView() }
-                        .tabItem { Label("Inventario", systemImage: "square.grid.2x2") }.tag(2)
-                    DeferredView { OrdersView() }
-                        .tabItem { Label("Pedidos", systemImage: "doc.text") }.tag(3)
-                    DeferredView { SettingsView() }
-                        .tabItem { Label("Ajustes", systemImage: "gearshape") }.tag(4)
+        ZStack {
+            Group {
+                if store.isLoading {
+                    StartupLoadingView()
+                } else {
+                    TabView(selection: $selectedTab) {
+                        DeferredView { HomeView { selectedTab = 2 } }
+                            .tabItem { Label("Inicio", systemImage: "house") }.tag(0)
+                        DeferredView { PurchasesView() }
+                            .tabItem { Label("Compras", systemImage: "shippingbox") }.tag(1)
+                        DeferredView { InventoryView() }
+                            .tabItem { Label("Inventario", systemImage: "square.grid.2x2") }.tag(2)
+                        DeferredView { OrdersView() }
+                            .tabItem { Label("Pedidos", systemImage: "doc.text") }.tag(3)
+                        DeferredView { SettingsView() }
+                            .tabItem { Label("Ajustes", systemImage: "gearshape") }.tag(4)
+                    }
                 }
-                .tint(AppTheme.accent)
+            }
+            if !store.isLoading && !preferences.hasCompletedWelcome {
+                FirstLaunchWelcomeView()
+                    .environmentObject(preferences)
+                    .transition(.opacity)
+                    .zIndex(10)
             }
         }
+        .tint(preferences.palette.color)
+        .preferredColorScheme(preferences.appearance.colorScheme)
+    }
+}
+
+private struct FirstLaunchWelcomeView: View {
+    @EnvironmentObject private var preferences: UserInterfacePreferences
+    @State private var mode: UsageMode = .simple
+    @State private var appearance: AppAppearance = .system
+    @State private var palette: AccentPalette = .ocean
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.68).ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Bienvenido")
+                            .font(.title2.weight(.bold))
+                            .tracking(-0.4)
+                        Text("Elige cómo quieres llevar tus importaciones. Puedes cambiarlo después en Ajustes.")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    sectionTitle("MODO DE USO")
+                    VStack(spacing: 7) {
+                        ForEach(UsageMode.allCases) { option in
+                            let selected = mode == option
+                            Button { mode = option } label: {
+                                HStack(spacing: 9) {
+                                    Image(systemName: option.symbol)
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundColor(palette.color)
+                                        .frame(width: 22)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(option.title).font(.subheadline.weight(.semibold)).foregroundColor(.primary)
+                                        Text(option.summary).font(.caption).foregroundColor(.secondary)
+                                    }
+                                    Spacer(minLength: 4)
+                                    Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                                        .font(.system(size: 15, weight: .regular))
+                                        .foregroundColor(selected ? palette.color : Color.secondary.opacity(0.55))
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(selected ? palette.color.opacity(0.10) : Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? palette.color : Color.primary.opacity(0.07), lineWidth: selected ? 1.3 : 0.7))
+                                .contentShape(RoundedRectangle(cornerRadius: 12))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        }
+                    }
+                    sectionTitle("APARIENCIA")
+                    Picker("Apariencia", selection: $appearance) {
+                        ForEach(AppAppearance.allCases) { option in Text(option.title).tag(option) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel("Apariencia")
+                    sectionTitle("COLOR DE ACENTO")
+                    HStack(spacing: 5) {
+                        ForEach(AccentPalette.allCases) { option in
+                            let selected = palette == option
+                            Button { palette = option } label: {
+                                VStack(spacing: 4) {
+                                    Circle().fill(option.color).frame(width: 14, height: 14)
+                                    Text(option.shortTitle).font(.caption2.weight(selected ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
+                                }
+                                .frame(maxWidth: .infinity).frame(height: 42)
+                                .background(selected ? option.color.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                                .overlay(RoundedRectangle(cornerRadius: 9).stroke(selected ? option.color : Color.primary.opacity(0.08), lineWidth: selected ? 1.2 : 0.7))
+                                .contentShape(RoundedRectangle(cornerRadius: 9))
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundColor(selected ? option.color : .secondary)
+                            .accessibilityLabel("Paleta \(option.title)\(selected ? ", seleccionada" : "")")
+                        }
+                    }
+                    Button(action: continueIntoApp) {
+                        Text("Continuar")
+                            .font(.body.weight(.semibold))
+                            .frame(maxWidth: .infinity).frame(minHeight: 44)
+                            .foregroundColor(.white)
+                            .background(palette.color, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 2)
+                    Text("Podrás cambiarlo en Ajustes.")
+                        .font(.caption2).foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity)
+                }
+                .padding(17)
+                .frame(maxWidth: 365)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 0.8))
+                .shadow(color: .black.opacity(0.28), radius: 28, x: 0, y: 14)
+                .padding(.horizontal, 18)
+                .frame(maxWidth: .infinity, minHeight: UIScreen.main.bounds.height * 0.82)
+            }
+        }
+        .onChange(of: appearance) { preferences.appearance = $0 }
+        .onChange(of: palette) { preferences.palette = $0 }
+        .accessibilityAddTraits(.isModal)
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title).font(.caption2.weight(.bold)).tracking(1.0).foregroundColor(.secondary)
+            .padding(.top, 1)
+    }
+
+    private func continueIntoApp() {
+        preferences.mode = mode
+        preferences.appearance = appearance
+        preferences.palette = palette
+        preferences.hasCompletedWelcome = true
     }
 }
 
@@ -48,7 +177,7 @@ private struct StartupLoadingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemBackground).ignoresSafeArea())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Preparando Reventa Cuba")
+        .accessibilityLabel("Preparando Mercora")
     }
 }
 
@@ -59,9 +188,61 @@ private struct DeferredView<Content: View>: View {
     var body: some View { build() }
 }
 
+enum UsageMode: String, CaseIterable, Identifiable {
+    case simple, advanced
+    var id: String { rawValue }
+    var title: String { self == .simple ? "Simple" : "Avanzado" }
+    var summary: String { self == .simple ? "Costo y resultado por pieza" : "Desglose de peso, flete y costo" }
+    var symbol: String { self == .simple ? "shippingbox" : "slider.horizontal.3" }
+}
+
+enum AppAppearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var title: String { self == .system ? "Sistema" : (self == .light ? "Claro" : "Oscuro") }
+    var colorScheme: ColorScheme? {
+        switch self { case .system: return nil; case .light: return .light; case .dark: return .dark }
+    }
+}
+
+enum AccentPalette: String, CaseIterable, Identifiable {
+    case forest, ocean, berry, amber
+    var id: String { rawValue }
+    var title: String {
+        switch self { case .forest: return "Bosque"; case .ocean: return "Océano"; case .berry: return "Mora"; case .amber: return "Ámbar" }
+    }
+    var shortTitle: String { title }
+    var color: Color {
+        switch self {
+        case .forest: return Color(red: 23.0/255.0, green: 104.0/255.0, blue: 95.0/255.0)
+        case .ocean: return Color(red: 72.0/255.0, green: 101.0/255.0, blue: 201.0/255.0)
+        case .berry: return Color(red: 160.0/255.0, green: 76.0/255.0, blue: 131.0/255.0)
+        case .amber: return Color(red: 167.0/255.0, green: 109.0/255.0, blue: 24.0/255.0)
+        }
+    }
+}
+
+final class UserInterfacePreferences: ObservableObject {
+    private let defaults = UserDefaults.standard
+    @Published var mode: UsageMode { didSet { defaults.set(mode.rawValue, forKey: "ui.usageMode") } }
+    @Published var appearance: AppAppearance { didSet { defaults.set(appearance.rawValue, forKey: "ui.appearance") } }
+    @Published var palette: AccentPalette { didSet { defaults.set(palette.rawValue, forKey: "ui.accentPalette") } }
+    @Published var hasCompletedWelcome: Bool { didSet { defaults.set(hasCompletedWelcome, forKey: "ui.welcomeCompleted") } }
+
+    init() {
+        mode = UsageMode(rawValue: defaults.string(forKey: "ui.usageMode") ?? "simple") ?? .simple
+        appearance = AppAppearance(rawValue: defaults.string(forKey: "ui.appearance") ?? "system") ?? .system
+        palette = AccentPalette(rawValue: defaults.string(forKey: "ui.accentPalette") ?? "ocean") ?? .ocean
+        hasCompletedWelcome = defaults.bool(forKey: "ui.welcomeCompleted")
+    }
+}
+
 enum AppTheme {
-    // Native iOS blue for actions; green remains reserved for positive status.
-    static let accent = Color.blue
+    // User-selected accent; green remains reserved for positive status.
+    static var accent: Color {
+        let raw = UserDefaults.standard.string(forKey: "ui.accentPalette") ?? AccentPalette.ocean.rawValue
+        return AccentPalette(rawValue: raw)?.color ?? .blue
+    }
     static let surface = Color(.secondarySystemBackground)
 }
 
@@ -168,6 +349,19 @@ enum UIFormat {
         f.maximumFractionDigits = 0; f.minimumFractionDigits = 0
         return "\(f.string(from: NSNumber(value: value.rounded())) ?? "0") CUP"
     }
+    static func cupPrecise(_ value: Double) -> String {
+        let f = NumberFormatter(); f.locale = Locale(identifier: "es_CU"); f.numberStyle = .decimal
+        f.minimumFractionDigits = 2; f.maximumFractionDigits = 2
+        return "\(f.string(from: NSNumber(value: value.isFinite ? value : 0)) ?? "0.00") CUP"
+    }
+    static func cupMinimum(_ cost: Double) -> String {
+        let minimum = ceil(max(0, cost - 0.0000001))
+        return cup(minimum)
+    }
+    static func signedCup(_ value: Double) -> String {
+        let sign = value > 0.005 ? "+" : (value < -0.005 ? "−" : "±")
+        return "\(sign)\(cupPrecise(abs(value)))"
+    }
     static func number(_ value: Double, digits: Int = 2) -> String {
         let f = NumberFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.numberStyle = .decimal
         f.maximumFractionDigits = digits; f.minimumFractionDigits = 0
@@ -248,8 +442,8 @@ struct HomeView: View {
         let reservations = BusinessRules.reservationsByProduct(orders: store.data.orders)
         return store.data.products.reduce(into: (reserved: 0, available: 0)) { result, product in
             let held = reservations[product.id, default: 0]
-            result.reserved += held
-            result.available += BusinessRules.availableStock(quantity: product.qty, sold: product.sold, reserved: held)
+            result.reserved = BusinessRules.saturatedAdd(result.reserved, held)
+            result.available = BusinessRules.saturatedAdd(result.available, BusinessRules.availableStock(quantity: product.qty, sold: product.sold, reserved: held))
         }
     }
     private var receivable: Double { store.data.orders.filter { !["cancelado", "entregado"].contains($0.status) }.reduce(0) { $0 + $1.balance } }
@@ -280,7 +474,7 @@ struct HomeView: View {
 
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                         MetricCard(title: "Capital en stock", value: UIFormat.cup(capital))
-                        MetricCard(title: "Unidades disponibles", value: "\(stock.available)")
+                        MetricCard(title: "Piezas disponibles", value: "\(stock.available)")
                         MetricCard(title: "Por cobrar", value: UIFormat.cup(outstanding))
                         MetricCard(title: "Reservadas", value: "\(stock.reserved)")
                     }
@@ -323,7 +517,7 @@ struct HomeView: View {
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                             QuickActionCard(title: "Nueva compra", subtitle: "Registrar paquete", symbol: "shippingbox", motionEnabled: motionEnabled, action: { open(.purchase) })
                             QuickActionCard(title: "Añadir producto", subtitle: "Actualizar inventario", symbol: "plus.square", motionEnabled: motionEnabled, action: { open(.product) })
-                            QuickActionCard(title: "Nuevo pedido", subtitle: "Reservar unidades", symbol: "doc.badge.plus", motionEnabled: motionEnabled, action: { open(.order) })
+                            QuickActionCard(title: "Nuevo pedido", subtitle: "Reservar piezas", symbol: "doc.badge.plus", motionEnabled: motionEnabled, action: { open(.order) })
                             QuickActionCard(title: "Simulador", subtitle: "Evaluar una compra", symbol: "function", motionEnabled: motionEnabled, action: { open(.simulator) })
                             QuickActionCard(title: "Registrar venta", subtitle: "Buscar producto en inventario", symbol: "cart", motionEnabled: motionEnabled, action: openInventory)
                         }
@@ -334,7 +528,7 @@ struct HomeView: View {
                 .padding()
             }
             .background(Color(.systemBackground).ignoresSafeArea())
-            .navigationTitle("Reventa Cuba")
+            .navigationTitle("Mercora")
             .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Text("1 USD = \(UIFormat.number(store.data.config.rate, digits: 0)) CUP").font(.caption.weight(.semibold)) } }
             .sheet(item: $destination) { selected in
                 switch selected {

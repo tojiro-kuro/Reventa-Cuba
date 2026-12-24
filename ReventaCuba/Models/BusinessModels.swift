@@ -67,7 +67,8 @@ struct AppConfig: Codable {
 }
 
 struct BusinessData: Codable {
-    var schemaVersion = 3
+    static let currentSchemaVersion = 4
+    var schemaVersion = currentSchemaVersion
     var config = AppConfig()
     var purchases: [Purchase] = []
     var products: [Product] = []
@@ -95,6 +96,7 @@ struct PurchaseItem: Codable, Identifiable {
     var currency: String = "USD"
     var qty: Int = 1 // number of product packages/listed units
     var piecesPerUnit: Int = 1
+    /// Observed local resale price per individual piece, in CUP.
     var marketPriceCUP: Double = 0
     var weightTier: WeightTier? = nil
 
@@ -155,6 +157,8 @@ struct Purchase: Codable, Identifiable {
     }
 }
 
+/// Inventory quantities, sales prices, and cost are stored per individual sellable piece.
+/// piecesPerUnit is retained as package metadata only.
 struct Product: Codable, Identifiable {
     var id = UUID().uuidString
     var name: String
@@ -164,7 +168,9 @@ struct Product: Codable, Identifiable {
     var suggestedPriceCUP: Double = 0
     var marketPriceSource: String = "missing"
     var marketPriceUpdatedAt: String = ""
+    /// Total sellable pieces received, not packages.
     var qty: Int
+    /// Individual pieces sold.
     var sold: Int = 0
     var purchaseId: String? = nil
     var arrived: Bool = true
@@ -204,15 +210,19 @@ struct BusinessOrder: Codable, Identifiable {
     var client: String
     var productId: String
     var productName: String
+    /// Individual pieces reserved.
     var qty: Int
+    /// Price per individual piece, in CUP.
     var price: Double
     var deposit: Double = 0
     var status: String = "pendiente"
     var date: String = DateStamp.today
+    /// Snapshot for the package size used when this order was created.
+    var piecesPerUnit: Int = 1
 
-    enum CodingKeys: String, CodingKey { case id, client, productId, productName, qty, price, deposit, status, date }
-    init(client: String, productId: String, productName: String, qty: Int, price: Double, deposit: Double) {
-        self.client = client; self.productId = productId; self.productName = productName; self.qty = qty; self.price = price; self.deposit = deposit
+    enum CodingKeys: String, CodingKey { case id, client, productId, productName, qty, price, deposit, status, date, piecesPerUnit }
+    init(client: String, productId: String, productName: String, qty: Int, price: Double, deposit: Double, piecesPerUnit: Int = 1) {
+        self.client = client; self.productId = productId; self.productName = productName; self.qty = qty; self.price = price; self.deposit = deposit; self.piecesPerUnit = piecesPerUnit
         status = deposit >= price * Double(qty) ? "pagado" : "pendiente"
     }
     init(from decoder: Decoder) throws {
@@ -226,6 +236,7 @@ struct BusinessOrder: Codable, Identifiable {
         deposit = try c.decodeIfPresent(Double.self, forKey: .deposit) ?? 0
         status = try c.decodeIfPresent(String.self, forKey: .status) ?? "pendiente"
         date = try c.decodeIfPresent(String.self, forKey: .date) ?? DateStamp.today
+        piecesPerUnit = try c.decodeIfPresent(Int.self, forKey: .piecesPerUnit) ?? 1
     }
     var balance: Double { max(0, price * Double(qty) - deposit) }
 }
@@ -235,15 +246,19 @@ struct Sale: Codable, Identifiable {
     var date: String = DateStamp.today
     var productId: String
     var productName: String
+    /// Individual pieces sold.
     var qty: Int
+    /// Price per piece; revenue and profit remain totals for the whole sale.
     var unitPriceCUP: Double
     var revenue: Double
     var profit: Double
     var demo: Bool = false
+    /// Snapshot of the package size at sale time; quantity is individual pieces.
+    var piecesPerUnit: Int = 1
 
-    enum CodingKeys: String, CodingKey { case id, date, productId, productName, qty, unitPriceCUP, revenue, profit, demo }
-    init(productId: String, productName: String, qty: Int, unitPriceCUP: Double, unitCostCUP: Double) {
-        self.productId = productId; self.productName = productName; self.qty = qty; self.unitPriceCUP = unitPriceCUP
+    enum CodingKeys: String, CodingKey { case id, date, productId, productName, qty, unitPriceCUP, revenue, profit, demo, piecesPerUnit }
+    init(productId: String, productName: String, qty: Int, unitPriceCUP: Double, unitCostCUP: Double, piecesPerUnit: Int = 1) {
+        self.productId = productId; self.productName = productName; self.qty = qty; self.unitPriceCUP = unitPriceCUP; self.piecesPerUnit = piecesPerUnit
         revenue = unitPriceCUP * Double(qty); profit = (unitPriceCUP - unitCostCUP) * Double(qty)
     }
     init(from decoder: Decoder) throws {
@@ -257,6 +272,7 @@ struct Sale: Codable, Identifiable {
         revenue = try c.decodeIfPresent(Double.self, forKey: .revenue) ?? 0
         profit = try c.decodeIfPresent(Double.self, forKey: .profit) ?? 0
         demo = try c.decodeIfPresent(Bool.self, forKey: .demo) ?? false
+        piecesPerUnit = try c.decodeIfPresent(Int.self, forKey: .piecesPerUnit) ?? 1
     }
 }
 

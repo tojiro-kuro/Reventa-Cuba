@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     private enum SettingsAlert: Int, Identifiable { case reset, importBackup; var id: Int { rawValue } }
     @EnvironmentObject var store: BusinessStore
+    @EnvironmentObject private var preferences: UserInterfacePreferences
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var rate = ""
     @State private var tax = ""
@@ -23,6 +24,41 @@ struct SettingsView: View {
             Form {
                 if store.protectedLoadFailure {
                     Section { Label("Los datos locales no se pudieron leer. No se sobrescribirán; importa un respaldo válido.", systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange) }
+                }
+                Section("Modo y apariencia") {
+                    Picker("Modo de uso", selection: $preferences.mode) {
+                        ForEach(UsageMode.allCases) { option in Text(option.title).tag(option) }
+                    }
+                    .pickerStyle(.segmented)
+                    Text(preferences.mode == .simple
+                         ? "El simulador prioriza costo, equilibrio y resultado por pieza y lote. Puedes ampliar el detalle cuando quieras."
+                         : "El simulador añade el desglose de peso, producto, flete y tasa de cambio.")
+                        .font(.footnote).foregroundColor(.secondary)
+                    Picker("Apariencia", selection: $preferences.appearance) {
+                        ForEach(AppAppearance.allCases) { option in Text(option.title).tag(option) }
+                    }
+                    .pickerStyle(.segmented)
+                    HStack(spacing: 5) {
+                        ForEach(AccentPalette.allCases) { option in
+                            let selected = preferences.palette == option
+                            Button { preferences.palette = option } label: {
+                                VStack(spacing: 5) {
+                                    Circle().fill(option.color).frame(width: 16, height: 16)
+                                    Text(option.shortTitle).font(.caption2.weight(selected ? .semibold : .regular))
+                                        .lineLimit(1).minimumScaleFactor(0.78)
+                                }
+                                .frame(maxWidth: .infinity).frame(minHeight: 48)
+                                .background(selected ? option.color.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                                .overlay(RoundedRectangle(cornerRadius: 9).stroke(selected ? option.color : Color.primary.opacity(0.08), lineWidth: selected ? 1.2 : 0.7))
+                                .contentShape(RoundedRectangle(cornerRadius: 9))
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundColor(selected ? option.color : .secondary)
+                            .accessibilityLabel("Paleta \\(option.title)\\(selected ? ", seleccionada" : "")")
+                        }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Paletas de acento")
                 }
                 Section("Interfaz") {
                     Toggle("Animaciones sutiles", isOn: Binding(
@@ -78,7 +114,7 @@ struct SettingsView: View {
                     Text("Último guardado local: \(store.lastSaved.isEmpty ? "Aún no hay registro" : store.lastSaved)").font(.caption).foregroundColor(.secondary)
                 }
                 Section("Acerca de") {
-                    Text("Reventa Cuba · App nativa para iPhone · Funciona sin conexión.").font(.footnote)
+                    Text("Mercora · App nativa para iPhone · Funciona sin conexión.").font(.footnote)
                     Text("Precios locales son observaciones manuales. El precio sugerido es orientativo y nunca se presenta como precio de mercado.").font(.footnote).foregroundColor(.secondary)
                 }
                 Section {

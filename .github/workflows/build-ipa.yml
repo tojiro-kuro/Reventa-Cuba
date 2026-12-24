@@ -1,4 +1,4 @@
-name: Build iOS IPA for TrollStore
+name: Build Mercora IPA for TrollStore
 
 on:
   workflow_dispatch:
@@ -46,13 +46,13 @@ jobs:
           test -d "$APP"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           ditto "$APP" "$RUNNER_TEMP/ipa/Payload/ReventaCuba.app"
-          (cd "$RUNNER_TEMP/ipa" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/ReventaCuba-TrollStore.ipa" Payload)
-          test -s "$GITHUB_WORKSPACE/ReventaCuba-TrollStore.ipa"
+          (cd "$RUNNER_TEMP/ipa" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/Mercora-TrollStore.ipa" Payload)
+          test -s "$GITHUB_WORKSPACE/Mercora-TrollStore.ipa"
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ReventaCuba-TrollStore-IPA
-          path: ReventaCuba-TrollStore.ipa
+          name: Mercora-TrollStore-IPA
+          path: Mercora-TrollStore.ipa
           if-no-files-found: error
           retention-days: 7
