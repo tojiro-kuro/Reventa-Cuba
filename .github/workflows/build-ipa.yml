@@ -27,6 +27,7 @@ jobs:
       - name: Build device app without Apple Developer signing
         run: |
           set -euo pipefail
+          set +e
           xcodebuild \
             -project ReventaCuba.xcodeproj \
             -scheme ReventaCuba \
@@ -37,7 +38,14 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            build >"$RUNNER_TEMP/build.log" 2>&1
+          build_status=$?
+          set -e
+          if [ "$build_status" -ne 0 ]; then
+            echo "xcodebuild exited with status $build_status"
+            grep -E "error:" "$RUNNER_TEMP/build.log" | head -n 100 | while IFS= read -r line; do echo "::error::${line}"; done || true
+            exit "$build_status"
+          fi
 
       - name: Package app as an IPA for TrollStore
         run: |
