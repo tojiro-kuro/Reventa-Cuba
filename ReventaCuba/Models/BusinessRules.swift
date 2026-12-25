@@ -406,7 +406,7 @@ enum BusinessRules {
             }
             if !purchase.ancillaryExpenses.isEmpty {
                 let expenseSum = purchase.ancillaryExpenses.reduce(0.0) { $0 + $1.amountCUP }
-                let itemIDs = Set(purchase.items.map(\\.id))
+                let itemIDs = Set(purchase.items.map(\.id))
                 let hasExpenseAllocations = purchase.ancillaryExpenses.contains { !$0.allocations.isEmpty }
                 guard expenseSum.isFinite, abs(expenseSum - purchase.additionalCostsCUP) <= 0.01,
                       purchase.ancillaryExpenses.allSatisfy({ expense in
