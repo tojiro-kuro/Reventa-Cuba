@@ -122,7 +122,7 @@ jobs:
           security list-keychain -d user -s "$KEYCHAIN"
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
           cp "$PROFILE_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/
-          sed -i '' "s/application\/app_store_team_id=\"\"/application\/app_store_team_id=\"$APPLE_TEAM_ID\"/" export_presets.cfg
+          sed -i '' -E "s/application\/app_store_team_id=\"[^\"]*\"/application\/app_store_team_id=\"$APPLE_TEAM_ID\"/" export_presets.cfg
 
       - name: Exportar .ipa firmado
         working-directory: Lua
