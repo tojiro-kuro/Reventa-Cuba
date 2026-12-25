@@ -1,0 +1,137 @@
+name: iOS build (Godot 4.6)
+
+# iOS SOLO se compila en macOS: Xcode no existe en Linux.
+#
+# Tres salidas posibles:
+#   A) Proyecto Xcode sin firma                       -> siempre (artifact Lua-iOS-XcodeProject)
+#   B) IPA sin firmar para TrollStore                 -> siempre (artifact Lua-TrollStore-unsigned.ipa)
+#   C) IPA firmado (TestFlight / App Store / dispositivo registrado) -> solo si hay secretos
+#
+# Secretos para C (Settings > Secrets and variables > Actions):
+#   APPLE_TEAM_ID, IOS_CERTIFICATE_BASE64, IOS_CERTIFICATE_PASSWORD,
+#   IOS_PROVISIONING_PROFILE_BASE64, KEYCHAIN_PASSWORD
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+env:
+  GODOT_VERSION: "4.6.1"
+
+jobs:
+  build-ios:
+    name: Export iOS
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env:
+      # Va a nivel de job para que las condiciones de los pasos lo vean.
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Godot + plantillas de exportación
+        run: |
+          set -e
+          curl -L -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_macos.universal.zip"
+          unzip -q godot.zip
+          sudo mv "Godot.app" /Applications/Godot.app
+          echo "GODOT_BIN=/Applications/Godot.app/Contents/MacOS/Godot" >> $GITHUB_ENV
+          curl -L -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          mkdir -p ~/Library/Application\ Support/Godot/export_templates
+          unzip -q templates.tpz
+          mv templates ~/Library/Application\ Support/Godot/export_templates/${GODOT_VERSION}.stable
+          /Applications/Godot.app/Contents/MacOS/Godot --version
+
+      - name: Importar recursos del proyecto
+        working-directory: Lua
+        run: $GODOT_BIN --headless --path . --import || true
+
+      - name: Pruebas automáticas (humo + conexiones)
+        working-directory: Lua
+        run: |
+          $GODOT_BIN --headless --path . -- --smoke
+          $GODOT_BIN --headless --path . -- --links
+
+      # ---------- A) Proyecto Xcode sin firma ----------
+      - name: Exportar proyecto Xcode
+        working-directory: Lua
+        run: |
+          set -e
+          mkdir -p build/ios
+          $GODOT_BIN --headless --path . --export-release "iOS" build/ios/Lua.ipa || true
+          find build/ios -maxdepth 3 | head -50
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lua-iOS-XcodeProject
+          path: Lua/build/ios
+          if-no-files-found: warn
+
+      # ---------- B) IPA sin firmar para TrollStore ----------
+      - name: Compilar y empaquetar IPA sin firmar
+        working-directory: Lua
+        run: |
+          set -e
+          XCPROJ=$(find build/ios -maxdepth 3 -name "*.xcodeproj" | head -1)
+          if [ -z "$XCPROJ" ]; then echo "No se encontró .xcodeproj"; exit 1; fi
+          SCHEME=$(basename "$XCPROJ" .xcodeproj)
+          echo "Proyecto: $XCPROJ  Scheme: $SCHEME"
+          xcodebuild -project "$XCPROJ" -scheme "$SCHEME" -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build/derived \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+          APP=$(find build/derived/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          echo "App: $APP"
+          rm -rf build/trollstore && mkdir -p build/trollstore/Payload
+          cp -R "$APP" build/trollstore/Payload/
+          (cd build/trollstore && zip -qr Lua-TrollStore-unsigned.ipa Payload)
+          ls -la build/trollstore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lua-TrollStore-unsigned
+          path: Lua/build/trollstore/Lua-TrollStore-unsigned.ipa
+          if-no-files-found: error
+
+      # ---------- C) IPA firmado (solo con secretos) ----------
+      - name: Importar certificado y perfil de aprovisionamiento
+        if: env.APPLE_TEAM_ID != ''
+        env:
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          set -e
+          CERT_PATH=$RUNNER_TEMP/cert.p12
+          PROFILE_PATH=$RUNNER_TEMP/profile.mobileprovision
+          KEYCHAIN=$RUNNER_TEMP/build.keychain-db
+          echo "$IOS_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
+          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$PROFILE_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$CERT_PATH" -P "$IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN"
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          cp "$PROFILE_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/
+          sed -i '' "s/application\/app_store_team_id=\"\"/application\/app_store_team_id=\"$APPLE_TEAM_ID\"/" export_presets.cfg
+
+      - name: Exportar .ipa firmado
+        working-directory: Lua
+        if: env.APPLE_TEAM_ID != ''
+        run: |
+          set -e
+          mkdir -p build/ios
+          $GODOT_BIN --headless --path . --export-release "iOS" build/ios/Lua.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: env.APPLE_TEAM_ID != ''
+        with:
+          name: Lua-iOS-ipa
+          path: Lua/build/ios/Lua.ipa
+          if-no-files-found: warn

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Lúa · capturas del menú de título</title>
+<style>
+  :root { --gold:#ffd479; --gold2:#d9a23f; --pale:#c8d2e8; --panel:#12172a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:radial-gradient(120% 80% at 50% 0%, #1a2138 0%, #0a0d18 60%); color:var(--pale);
+         font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; line-height:1.55; }
+  .wrap { max-width: 1180px; margin:0 auto; padding: 48px 24px 80px; }
+  header { text-align:center; margin-bottom:44px; }
+  h1 { font-size: clamp(38px, 9vw, 76px); margin:0; letter-spacing:.06em; color:var(--gold);
+        text-shadow: 0 0 24px rgba(255,212,121,.35), 0 3px 0 #6b4a12; }
+  .sub { color:var(--pale); opacity:.85; letter-spacing:.28em; text-transform:uppercase; font-size:12px; }
+  .tagline { max-width:680px; margin:22px auto 0; font-style:italic; color:#9fb0d4; }
+  h2 { color:var(--gold); font-size:16px; letter-spacing:.22em; text-transform:uppercase;
+        margin:48px 0 18px; border-bottom:1px solid rgba(255,212,121,.25); padding-bottom:8px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:18px; }
+  figure { margin:0; background:var(--panel); border:1px solid rgba(143,182,255,.18); border-radius:6px; overflow:hidden; }
+  figure img { width:100%; display:block; image-rendering: pixelated; }
+  figcaption { padding:10px 14px; font-size:12px; color:#93a3c6; }
+  .note { border-left:2px solid var(--gold2); padding:10px 18px; background:linear-gradient(90deg, rgba(255,212,121,.07), transparent); color:#dbe4f7; }
+  ul { color:#b9c6e4; font-size:13px; }
+  footer { margin-top:60px; text-align:center; color:#6d789b; font-size:12px; }
+</style></head><body><div class="wrap">
+<header>
+  <h1>LÚA</h1>
+  <div class="sub">y la última chispa</div>
+  <p class="tagline">Capturas del menú de título · render real del juego (Godot 4.6), ampliado 3×</p>
+</header>
+
+<p class="note">El menú usa la resolución nativa del juego (384×216) escalada con píxeles nítidos. Todo el texto se ha revisado a esta escala para asegurar que sea legible.</p>
+
+<h2>Recorrido del menú</h2>
+<div class="grid">
+<figure><img src="capturas/menu/menu_01_entrada.png" alt="Entrada"><figcaption><b style="color:#ffd479">Entrada</b> · El logo cae con rebote, el subtítulo se escribe letra a letra y las opciones entran en cascada.</figcaption></figure>
+<figure><img src="capturas/menu/menu_02_principal.png" alt="Menú principal"><figcaption><b style="color:#ffd479">Menú principal</b> · Lúa en reposo junto al farol, con el cursor dorado y la viñeta de la escena.</figcaption></figure>
+<figure><img src="capturas/menu/menu_03_cursor_deslizando.png" alt="Cursor"><figcaption><b style="color:#ffd479">Cursor</b> · El cursor se desliza entre opciones con triángulos laterales en lugar de saltar.</figcaption></figure>
+<figure><img src="capturas/menu/menu_04_seleccion.png" alt="Selección"><figcaption><b style="color:#ffd479">Selección</b> · Feedback al confirmar una opción.</figcaption></figure>
+<figure><img src="capturas/menu/menu_05_opciones.png" alt="Opciones"><figcaption><b style="color:#ffd479">Opciones</b> · Líneas CRT, vibración, volúmenes, controles táctiles, con valores alineados a la derecha.</figcaption></figure>
+<figure><img src="capturas/menu/menu_06_logros.png" alt="Logros"><figcaption><b style="color:#ffd479">Logros</b> · Lista paginada con descripción del logro seleccionado y contador 0 / 21.</figcaption></figure>
+<figure><img src="capturas/menu/menu_07_confirmar.png" alt="Confirmar"><figcaption><b style="color:#ffd479">Confirmar</b> · Confirmación antes de borrar la partida, con el mensaje partido en dos líneas.</figcaption></figure>
+</div>
+
+<h2>Revisión de legibilidad</h2>
+<ul>
+  <li>Subtítulo y pie de pantalla a 8 px o más, con borde para separarlos del fondo.</li>
+  <li>Pie de opciones y logros acortado para que no se corte en el marco.</li>
+  <li>Mensaje de confirmación partido en dos líneas, dentro del marco.</li>
+  <li>Pendiente: la "f" de algunas palabras en la fuente de texto secundario todavía se lee con dificultad; se valorará otra fuente o un tamaño mayor.</li>
+</ul>
+
+<footer>Lúa · y la última chispa · capturas generadas automáticamente con <code>--menushots</code></footer>
+</div></body></html>
