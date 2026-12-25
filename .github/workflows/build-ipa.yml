@@ -1,4 +1,4 @@
-name: Build iOS IPA for TrollStore
+name: Build Mercora IPA for TrollStore
 
 on:
   workflow_dispatch:
@@ -27,6 +27,8 @@ jobs:
       - name: Build device app without Apple Developer signing
         run: |
           set -euo pipefail
+          set -o pipefail
+          set +e
           xcodebuild \
             -project ReventaCuba.xcodeproj \
             -scheme ReventaCuba \
@@ -37,7 +39,22 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            build 2>&1 | tee "$GITHUB_WORKSPACE/build-iphoneos.log"
+          build_status=${PIPESTATUS[0]}
+          set -e
+          if [ "$build_status" -ne 0 ]; then
+            grep -E "error:" "$GITHUB_WORKSPACE/build-iphoneos.log" | head -n 100 | while IFS= read -r line; do echo "::error::${line}"; done || true
+            exit "$build_status"
+          fi
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mercora-build-log
+          path: build-iphoneos.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Package app as an IPA for TrollStore
         run: |
@@ -46,13 +63,13 @@ jobs:
           test -d "$APP"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           ditto "$APP" "$RUNNER_TEMP/ipa/Payload/ReventaCuba.app"
-          (cd "$RUNNER_TEMP/ipa" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/ReventaCuba-TrollStore.ipa" Payload)
-          test -s "$GITHUB_WORKSPACE/ReventaCuba-TrollStore.ipa"
+          (cd "$RUNNER_TEMP/ipa" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/Mercora-TrollStore.ipa" Payload)
+          test -s "$GITHUB_WORKSPACE/Mercora-TrollStore.ipa"
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ReventaCuba-TrollStore-IPA
-          path: ReventaCuba-TrollStore.ipa
+          name: Mercora-TrollStore-IPA
+          path: Mercora-TrollStore.ipa
           if-no-files-found: error
           retention-days: 7

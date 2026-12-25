@@ -1,0 +1,5 @@
+# builds y temporales
+build/
+.godot/
+*.translation
+shots/

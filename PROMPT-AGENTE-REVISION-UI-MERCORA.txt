@@ -1,0 +1,33 @@
+PROMPT PARA EL AGENTE ENCARGADO — MERCORA (REVISION DE TECLADOS Y FLUJO PAQUETE/PIEZA)
+
+Trabaja sobre el proyecto Xcode incluido en este paquete. La fuente de verdad son los archivos actuales, no implementaciones anteriores. La app es una herramienta comercial; conserva sus funciones útiles, accesibilidad, coherencia y autonomía. No añadas adornos, retención compulsiva, sonidos insistentes ni pasos innecesarios.
+
+OBJETIVO
+Verificar y terminar la integración armoniosa de los teclados correctos y el selector nativo segmentado Paquete/Pieza en los flujos de compra y alta de producto. Que la interfaz responda de forma inmediata al toque, que el cambio de presentación sea suave y explicable y que los cálculos sigan siendo correctos.
+
+ARCHIVOS CLAVE
+- ReventaCuba/Views/PurchaseSimulatorViews.swift
+- ReventaCuba/Views/InventoryOrdersViews.swift
+- ReventaCuba/Models/BusinessModels.swift
+- ReventaCuba/Storage/BusinessStore.swift
+- README.md
+- REVISION_PRECOMPILACION.md
+
+REQUISITOS
+1. Teclados: importes, precios, peso, flete y meta usan teclado decimal; cantidades enteras usan teclado numérico; nombres de artículos, compra y cliente usan teclado de texto. Verifica locale con coma decimal y una forma clara de cerrar el teclado.
+2. El control Paquete/Pieza debe ser el Picker segmentado nativo de iOS. Debe leerse como elección de unidad de compra, con etiquetas visibles, VoiceOver y Dynamic Type correctos.
+3. En modo Pieza, cantidad y costo son por pieza y no se solicita tamaño del paquete. En modo Paquete, cantidad significa paquetes y piezas por paquete determina el total vendible. El inventario se guarda en piezas individuales como antes.
+4. Conserva apertura de borradores antiguos: si no traen la preferencia nueva, interpretar como Paquete. Alternar repetidamente no debe borrar datos ingresados ni invalidar un tamaño de paquete oculto mientras se elige Pieza.
+5. Verifica que no haya doble conversión del costo ni de la cantidad. Casos mínimos: 12 piezas sueltas y 1 paquete de 12 producen 12 piezas de inventario; costo por paquete de 3,600 CUP o 300 CUP por pieza en paquete de 12 da el mismo costo por pieza. Probar cantidades múltiples.
+6. Las opciones condicionales pueden animarse solo para comunicar el cambio de campos. Mantén la transición breve (aprox. 0.18 s) y apágala si está activo Reducir movimiento del sistema o el ajuste de efectos de Mercora. No agregues háptica personalizada repetida: conserva el comportamiento nativo del control.
+7. Mantén espaciado y jerarquía coherentes con las tarjetas y formularios existentes; evita rótulos o explicaciones redundantes. No ocultes información importante. Comprueba pantalla estrecha, orientación compatible, modo claro/oscuro, texto grande y VoiceOver.
+8. No cambies cómo ventas y pedidos cuentan unidades individuales salvo que exista una conversión y regla de precio probadas de extremo a extremo.
+
+VALIDACION
+- En Mac con Xcode, compila el scheme compartido ReventaCuba, corrige errores y ejecuta las pruebas disponibles.
+- Prueba en simulador y, si es posible, en iPhone: teclado adecuado en cada campo; cierre del teclado; transiciones y selección con dedo; Reducir movimiento; efectos apagados; borrador antiguo; equivalencia de cálculos; Dynamic Type y VoiceOver.
+- No declares compilación, rendimiento fluido ni accesibilidad verificados si no los ejecutaste. Reporta dispositivo/iOS, comandos, resultados, limitaciones y cualquier riesgo restante.
+- Actualiza README y REVISION_PRECOMPILACION con lo efectivamente verificado; no borres pruebas pendientes que requieran hardware.
+
+ENTREGABLE
+Devuelve el proyecto actualizado y un informe breve en español separando: cambios, pruebas ejecutadas, pruebas pendientes y observaciones. No firmes, publiques ni distribuyas la app sin autorización explícita.
