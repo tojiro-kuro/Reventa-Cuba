@@ -1,0 +1,29 @@
+PROMPT PARA EL AGENTE DE COMPILACIÓN — MERCORA, REVISIÓN ESQUEMA v6
+
+Tarea
+Compila y empaqueta para iPhone el proyecto SwiftUI de este archivo. Esta revisión se modificó después de la última compilación reportada: esquema local v6, fechas seleccionables en gastos/cobros/devoluciones, reversos no destructivos, asignación de gastos de compra por producto, cronología y valoración histórica de inventario. No se ha compilado esta revisión todavía.
+
+1. Lee primero README.md y REVISION_PRECOMPILACION.md, en especial la sección “Revisión funcional actual — esquema v6”. Trata el checklist como pruebas pendientes, no como resultados ya confirmados.
+2. Usa una Mac con Xcode. Conserva el bundle ID com.reventacuba.ios, el nombre visible Mercora, el proyecto ReventaCuba.xcodeproj, el scheme ReventaCuba y deployment target iOS 15. No cambies el icono, la marca, el workflow, las fórmulas, el esquema de datos ni el comportamiento para conseguir que compile.
+3. Compila Release para dispositivo iOS, sin firma de Apple Developer. Guarda el log completo. Comando recomendado desde la raíz del proyecto:
+
+set -o pipefail
+xcodebuild -version
+DERIVED="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ReventaCuba-DerivedData"
+xcodebuild -project ReventaCuba.xcodeproj -scheme ReventaCuba -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build-iphoneos.log
+
+4. Si hay errores, corrige los errores reales con el cambio mínimo y coherente con la funcionalidad. No borres campos nuevos, migración v6, datos históricos, validaciones, traducciones o eventos para “hacer pasar” la compilación. No reescribas datos existentes ni atribuyas fechas/métodos desconocidos. Después de cada corrección, vuelve a ejecutar la compilación completa y conserva el log final. Reporta cada cambio de código que hayas tenido que hacer.
+5. Si compila, verifica que exista `$DERIVED/Build/Products/Release-iphoneos/ReventaCuba.app` y empaqueta un IPA sin firma:
+
+APP="$DERIVED/Build/Products/Release-iphoneos/ReventaCuba.app"
+test -d "$APP"
+STAGE="$(mktemp -d)"
+mkdir -p "$STAGE/Payload"
+cp -R "$APP" "$STAGE/Payload/ReventaCuba.app"
+IPA="$PWD/Mercora-TrollStore.ipa"
+(cd "$STAGE" && /usr/bin/zip -qry "$IPA" Payload)
+test -s "$IPA"
+
+6. Ejecuta lo que sea viable en CI/macOS: inspecciona el diff y el log; valida que los strings en inglés/italiano compilen; confirma que el IPA contenga ReventaCuba.app. Si hay destino de simulador disponible, no lo confundas con una compilación de dispositivo. No afirmes que las migraciones, la interfaz o el comportamiento están probados solo porque la app compile.
+7. Entrega Mercora-TrollStore.ipa y build-iphoneos.log como artefactos descargables. Resume versión de Xcode, comando, estado final, errores/cambios y limitaciones. Si no compila, no entregues un IPA vacío o anterior como si fuera de esta revisión.
+8. No instales la app, no firmes con certificados personales, no publiques el repositorio ni subas datos reales. Compilar no equivale a probar en un iPhone. Las comprobaciones manuales de migración v5→v6, pagos/reembolsos, reversos de gastos, CSV, VoiceOver y cálculo histórico deben reportarse solo si efectivamente se ejecutan.

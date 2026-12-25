@@ -29,15 +29,17 @@ struct RootTabs: View {
                 } else {
                     TabView(selection: $selectedTab) {
                         DeferredView { HomeView(openInventory: { selectedTab = 2 }, openTab: { selectedTab = $0 }) }
-                            .tabItem { Label("Inicio", systemImage: "house") }.tag(0)
+                            .tabItem { Label(L10n.string("Inicio"), systemImage: "house") }.tag(0)
                         DeferredView { PurchasesView() }
-                            .tabItem { Label("Compras", systemImage: "shippingbox") }.tag(1)
+                            .tabItem { Label(L10n.string("Compras"), systemImage: "shippingbox") }.tag(1)
                         DeferredView { InventoryView() }
-                            .tabItem { Label("Inventario", systemImage: "square.grid.2x2") }.tag(2)
+                            .tabItem { Label(L10n.string("Inventario"), systemImage: "square.grid.2x2") }.tag(2)
                         DeferredView { OrdersView() }
-                            .tabItem { Label("Pedidos", systemImage: "doc.text") }.tag(3)
+                            .tabItem { Label(L10n.string("Pedidos"), systemImage: "doc.text") }.tag(3)
+                        DeferredView { ReportsView() }
+                            .tabItem { Label(L10n.string("Informes"), systemImage: "chart.bar") }.tag(4)
                         DeferredView { SettingsView() }
-                            .tabItem { Label("Ajustes", systemImage: "gearshape") }.tag(4)
+                            .tabItem { Label(L10n.string("Ajustes"), systemImage: "gearshape") }.tag(5)
                     }
                 }
             }
@@ -49,6 +51,9 @@ struct RootTabs: View {
             }
         }
         .tint(preferences.palette.color)
+        // Keep legacy Color.accentColor consumers in sync with the same live selection.
+        .accentColor(preferences.palette.color)
+        .environment(\.locale, preferences.language.locale)
         .preferredColorScheme(preferences.appearance.colorScheme)
         .animation(reduceMotion || !store.data.config.effects ? nil : .easeInOut(duration: 0.38), value: preferences.palette)
         .animation(reduceMotion || !store.data.config.effects ? nil : .easeOut(duration: 0.18), value: store.isLoading)
@@ -69,10 +74,10 @@ private struct FirstLaunchWelcomeView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Bienvenido")
+                            Text(L10n.string("Bienvenido"))
                                 .font(.title2.weight(.bold))
                                 .tracking(-0.4)
-                            Text("Elige cómo quieres llevar tus importaciones. Puedes cambiarlo después en Ajustes.")
+                            Text(L10n.string("Elige cómo quieres llevar tus importaciones. Puedes cambiarlo después en Ajustes."))
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -107,11 +112,11 @@ private struct FirstLaunchWelcomeView: View {
                             }
                         }
                         sectionTitle("APARIENCIA")
-                        Picker("Apariencia", selection: $appearance) {
+                        Picker(L10n.string("Apariencia"), selection: $appearance) {
                             ForEach(AppAppearance.allCases) { option in Text(option.title).tag(option) }
                         }
                         .pickerStyle(.segmented)
-                        .accessibilityLabel("Apariencia")
+                        .accessibilityLabel(L10n.string("Apariencia"))
                         sectionTitle("COLOR DE ACENTO")
                         HStack(spacing: 5) {
                             ForEach(AccentPalette.allCases) { option in
@@ -120,7 +125,9 @@ private struct FirstLaunchWelcomeView: View {
                                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.38)) { palette = option }
                                 } label: {
                                     VStack(spacing: 4) {
-                                        Circle().fill(option.color).frame(width: 14, height: 14)
+                                        Circle()
+                                            .fill(LinearGradient(colors: option.swatchColors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                                            .frame(width: 14, height: 14)
                                         Text(option.shortTitle).font(.caption2.weight(selected ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
                                     }
                                     .frame(maxWidth: .infinity).frame(height: 42)
@@ -130,14 +137,14 @@ private struct FirstLaunchWelcomeView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .foregroundColor(selected ? option.color : .secondary)
-                                .accessibilityLabel("Paleta \(option.title)\(selected ? ", seleccionada" : "")")
+                                .accessibilityLabel(L10n.format("Paleta %@%@", option.title, selected ? L10n.string(", seleccionada") : ""))
                             }
                         }
                         Button(action: continueIntoApp) {
-                            Text("Continuar")
+                            Text(L10n.string("Continuar"))
                                 .font(.body.weight(.semibold))
                                 .frame(maxWidth: .infinity).frame(minHeight: 44)
-                                .foregroundColor(.white)
+                                .foregroundColor(palette.onAccentColor)
                                 .background(
                                     LinearGradient(colors: [palette.color.opacity(0.78), palette.color], startPoint: .leading, endPoint: .trailing),
                                     in: RoundedRectangle(cornerRadius: 12)
@@ -145,7 +152,7 @@ private struct FirstLaunchWelcomeView: View {
                         }
                         .buttonStyle(.plain)
                         .padding(.top, 2)
-                        Text("Podrás cambiarlo en Ajustes.")
+                        Text(L10n.string("Podrás cambiarlo en Ajustes."))
                             .font(.caption2).foregroundColor(.secondary)
                             .frame(maxWidth: .infinity)
                     }
@@ -174,7 +181,7 @@ private struct FirstLaunchWelcomeView: View {
     }
 
     private func sectionTitle(_ title: String) -> some View {
-        Text(title).font(.caption2.weight(.bold)).tracking(1.0).foregroundColor(.secondary)
+        Text(L10n.string(title).uppercased(with: AppLanguage.current.locale)).font(.caption2.weight(.bold)).tracking(1.0).foregroundColor(.secondary)
             .padding(.top, 1)
     }
 
@@ -190,14 +197,14 @@ private struct StartupLoadingView: View {
     var body: some View {
         VStack(spacing: 14) {
             ProgressView().tint(AppTheme.accent)
-            Text("Preparando tus datos…")
+            Text(L10n.string("Preparando tus datos…"))
                 .font(.subheadline)
                 .foregroundColor(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemBackground).ignoresSafeArea())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Preparando Mercora")
+        .accessibilityLabel(L10n.string("Preparando Mercora"))
     }
 }
 
@@ -211,25 +218,75 @@ private struct DeferredView<Content: View>: View {
 enum UsageMode: String, CaseIterable, Identifiable {
     case simple, advanced
     var id: String { rawValue }
-    var title: String { self == .simple ? "Simple" : "Avanzado" }
-    var summary: String { self == .simple ? "Costo y resultado por pieza" : "Desglose de peso, flete y costo" }
+    var title: String { L10n.string(self == .simple ? "Simple" : "Avanzado") }
+    var summary: String { L10n.string(self == .simple ? "Costo y resultado por pieza" : "Desglose de peso, flete y costo") }
     var symbol: String { self == .simple ? "shippingbox" : "slider.horizontal.3" }
 }
 
 enum AppAppearance: String, CaseIterable, Identifiable {
     case system, light, dark
     var id: String { rawValue }
-    var title: String { self == .system ? "Sistema" : (self == .light ? "Claro" : "Oscuro") }
+    var title: String { L10n.string(self == .system ? "Sistema" : (self == .light ? "Claro" : "Oscuro")) }
     var colorScheme: ColorScheme? {
         switch self { case .system: return nil; case .light: return .light; case .dark: return .dark }
     }
 }
 
+enum AppLanguage: String, CaseIterable, Identifiable {
+    case spanish = "es"
+    case english = "en"
+    case italian = "it"
+
+    var id: String { rawValue }
+    var nativeName: String {
+        switch self {
+        case .spanish: return "Español"
+        case .english: return "English"
+        case .italian: return "Italiano"
+        }
+    }
+    var locale: Locale {
+        switch self {
+        case .spanish: return Locale(identifier: "es_CU")
+        case .english: return Locale(identifier: "en_US")
+        case .italian: return Locale(identifier: "it_IT")
+        }
+    }
+    static var current: AppLanguage {
+        AppLanguage(rawValue: UserDefaults.standard.string(forKey: "ui.language") ?? "es") ?? .spanish
+    }
+}
+
+enum L10n {
+    private static var bundle: Bundle? {
+        let language = AppLanguage.current
+        guard language != .spanish,
+              let path = Bundle.main.path(forResource: language.rawValue, ofType: "lproj") else { return nil }
+        return Bundle(path: path)
+    }
+
+    static func string(_ key: String) -> String {
+        bundle?.localizedString(forKey: key, value: key, table: "Localizable") ?? key
+    }
+
+    static func format(_ key: String, _ arguments: CVarArg...) -> String {
+        String(format: string(key), locale: AppLanguage.current.locale, arguments: arguments)
+    }
+}
+
 enum AccentPalette: String, CaseIterable, Identifiable {
-    case forest, ocean, berry, amber
+    case forest, ocean, berry, amber, monochrome
     var id: String { rawValue }
     var title: String {
-        switch self { case .forest: return "Bosque"; case .ocean: return "Océano"; case .berry: return "Mora"; case .amber: return "Ámbar" }
+        let key: String
+        switch self {
+        case .forest: key = "Bosque"
+        case .ocean: key = "Océano"
+        case .berry: key = "Mora"
+        case .amber: key = "Ámbar"
+        case .monochrome: key = "Mono"
+        }
+        return L10n.string(key)
     }
     var shortTitle: String { title }
     var color: Color {
@@ -238,7 +295,24 @@ enum AccentPalette: String, CaseIterable, Identifiable {
         case .ocean: return Color(red: 72.0/255.0, green: 101.0/255.0, blue: 201.0/255.0)
         case .berry: return Color(red: 160.0/255.0, green: 76.0/255.0, blue: 131.0/255.0)
         case .amber: return Color(red: 160.0/255.0, green: 100.0/255.0, blue: 20.0/255.0)
+        case .monochrome:
+            return Color(uiColor: UIColor { traits in
+                traits.userInterfaceStyle == .dark
+                    ? UIColor(white: 0.88, alpha: 1)
+                    : UIColor(white: 0.22, alpha: 1)
+            })
         }
+    }
+    var swatchColors: [Color] {
+        self == .monochrome
+            ? [.white, Color(white: 0.56), .black]
+            : [color.opacity(0.68), color]
+    }
+    var onAccentColor: Color {
+        guard self == .monochrome else { return .white }
+        return Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark ? .black : .white
+        })
     }
 }
 
@@ -246,23 +320,23 @@ final class UserInterfacePreferences: ObservableObject {
     private let defaults = UserDefaults.standard
     @Published var mode: UsageMode { didSet { defaults.set(mode.rawValue, forKey: "ui.usageMode") } }
     @Published var appearance: AppAppearance { didSet { defaults.set(appearance.rawValue, forKey: "ui.appearance") } }
+    @Published var language: AppLanguage { didSet { defaults.set(language.rawValue, forKey: "ui.language") } }
     @Published var palette: AccentPalette { didSet { defaults.set(palette.rawValue, forKey: "ui.accentPalette") } }
     @Published var hasCompletedWelcome: Bool { didSet { defaults.set(hasCompletedWelcome, forKey: "ui.welcomeCompleted") } }
 
     init() {
         mode = UsageMode(rawValue: defaults.string(forKey: "ui.usageMode") ?? "simple") ?? .simple
         appearance = AppAppearance(rawValue: defaults.string(forKey: "ui.appearance") ?? "system") ?? .system
+        language = AppLanguage(rawValue: defaults.string(forKey: "ui.language") ?? "es") ?? .spanish
         palette = AccentPalette(rawValue: defaults.string(forKey: "ui.accentPalette") ?? "ocean") ?? .ocean
         hasCompletedWelcome = defaults.bool(forKey: "ui.welcomeCompleted")
     }
 }
 
 enum AppTheme {
-    // User-selected accent; green remains reserved for positive status.
-    static var accent: Color {
-        let raw = UserDefaults.standard.string(forKey: "ui.accentPalette") ?? AccentPalette.ocean.rawValue
-        return AccentPalette(rawValue: raw)?.color ?? .blue
-    }
+    // Resolve through SwiftUI's tint environment so retained child views update
+    // immediately when the selected palette changes; green remains semantic success.
+    static var accent: Color { Color.accentColor }
     static let surface = Color(.secondarySystemBackground)
 }
 
@@ -291,14 +365,14 @@ struct AppStatusNotice: View {
                 .font(.system(size: 16, weight: .medium))
                 .foregroundColor(AppTheme.accent)
                 .accessibilityHidden(true)
-            Text(message)
+            Text(L10n.string(message))
                 .font(.footnote.weight(.medium))
                 .foregroundColor(.primary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.updatesFrequently)
             Spacer(minLength: 0)
             if let title = actionTitle, let perform = action {
-                Button(title, action: perform)
+                Button(L10n.string(title), action: perform)
                     .font(.subheadline.weight(.semibold))
                     .foregroundColor(AppTheme.accent)
                     .frame(minWidth: 44, minHeight: 44)
@@ -384,7 +458,7 @@ struct KeyboardDismissToolbar: ViewModifier {
         content.toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
-                Button("Listo") {
+                Button(L10n.string("Listo")) {
                     UIApplication.shared.sendAction(
                         #selector(UIResponder.resignFirstResponder),
                         to: nil, from: nil, for: nil
@@ -403,12 +477,12 @@ extension View {
 
 enum UIFormat {
     static func cup(_ value: Double) -> String {
-        let f = NumberFormatter(); f.locale = Locale(identifier: "es_CU"); f.numberStyle = .decimal
+        let f = NumberFormatter(); f.locale = AppLanguage.current.locale; f.numberStyle = .decimal
         f.maximumFractionDigits = 0; f.minimumFractionDigits = 0
         return "\(f.string(from: NSNumber(value: value.rounded())) ?? "0") CUP"
     }
     static func cupPrecise(_ value: Double) -> String {
-        let f = NumberFormatter(); f.locale = Locale(identifier: "es_CU"); f.numberStyle = .decimal
+        let f = NumberFormatter(); f.locale = AppLanguage.current.locale; f.numberStyle = .decimal
         f.minimumFractionDigits = 2; f.maximumFractionDigits = 2
         return "\(f.string(from: NSNumber(value: value.isFinite ? value : 0)) ?? "0.00") CUP"
     }
@@ -421,13 +495,25 @@ enum UIFormat {
         return "\(sign)\(cupPrecise(abs(value)))"
     }
     static func number(_ value: Double, digits: Int = 2) -> String {
-        let f = NumberFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.numberStyle = .decimal
+        let f = NumberFormatter(); f.locale = AppLanguage.current.locale; f.numberStyle = .decimal
         f.maximumFractionDigits = digits; f.minimumFractionDigits = 0
         return f.string(from: NSNumber(value: value)) ?? "0"
     }
     static func parse(_ text: String) -> Double? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
-        return Double(trimmed)
+        var normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\u{00a0}", with: "")
+            .replacingOccurrences(of: " ", with: "")
+        if let comma = normalized.lastIndex(of: ","), let period = normalized.lastIndex(of: ".") {
+            if comma > period {
+                normalized = normalized.replacingOccurrences(of: ".", with: "")
+                    .replacingOccurrences(of: ",", with: ".")
+            } else {
+                normalized = normalized.replacingOccurrences(of: ",", with: "")
+            }
+        } else {
+            normalized = normalized.replacingOccurrences(of: ",", with: ".")
+        }
+        return Double(normalized)
     }
 }
 
@@ -436,7 +522,7 @@ struct KeyValueRow: View {
     let value: String
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).foregroundColor(.secondary)
+            Text(L10n.string(title)).foregroundColor(.secondary)
             Spacer(minLength: 8)
             Text(value).multilineTextAlignment(.trailing)
         }
@@ -452,8 +538,8 @@ struct EmptyStateCard: View {
         VStack(spacing: 10) {
             Image(systemName: symbol).font(.system(size: 27, weight: .medium)).foregroundColor(AppTheme.accent)
                 .frame(width: 58, height: 58).background(AppTheme.accent.opacity(0.12), in: Circle())
-            Text(title).font(.headline)
-            Text(message).font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
+            Text(L10n.string(title)).font(.headline)
+            Text(L10n.string(message)).font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 26).padding(.horizontal, 18)
         .accessibilityElement(children: .combine)
@@ -464,7 +550,7 @@ struct ErrorBanner: View {
     @EnvironmentObject var store: BusinessStore
     var body: some View {
         if let error = store.lastError {
-            Label(error, systemImage: "exclamationmark.triangle.fill")
+            Label(L10n.string(error), systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote)
                 .foregroundColor(.orange)
                 .fixedSize(horizontal: false, vertical: true)
@@ -531,6 +617,7 @@ struct HomeView: View {
     }
 
     @EnvironmentObject var store: BusinessStore
+    @EnvironmentObject private var preferences: UserInterfacePreferences
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var destination: Destination?
     @State private var hasRevealedContent = false
@@ -570,18 +657,18 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     ErrorBanner()
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("GANANCIA BRUTA REGISTRADA").font(.caption.weight(.bold)).foregroundColor(.secondary)
+                        Text(L10n.string("GANANCIA BRUTA REGISTRADA")).font(.caption.weight(.bold)).foregroundColor(.secondary)
                         Text(UIFormat.cup(profits.total))
                             .font(.system(size: 30, weight: .bold, design: .rounded)).foregroundColor(.primary)
                             .contentShape(Rectangle())
                             .animation(reduceMotion || !store.data.config.effects ? nil : AppMotion.standard, value: profits.total)
-                        Text("Este mes: \(UIFormat.cup(profits.month))").font(.subheadline).foregroundColor(.secondary)
-                        Text("Solo ventas anotadas; no incluye otros gastos.").font(.caption).foregroundColor(.secondary)
+                        Text(L10n.format("Este mes: %@", UIFormat.cup(profits.month))).font(.subheadline).foregroundColor(.secondary)
+                        Text(L10n.string("Solo ventas anotadas; no incluye otros gastos.")).font(.caption).foregroundColor(.secondary)
                     }
                     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                     .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 18))
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Ganancia bruta registrada, \(UIFormat.cup(profits.total)). Este mes, \(UIFormat.cup(profits.month)). No incluye otros gastos.")
+                    .accessibilityLabel(L10n.format("Ganancia bruta registrada, %@. Este mes, %@. No incluye otros gastos.", UIFormat.cup(profits.total), UIFormat.cup(profits.month)))
 
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                         MetricCard(title: "Capital en stock", value: UIFormat.cup(capital), motionEnabled: motionEnabled, entranceDelay: 0.02)
@@ -595,24 +682,24 @@ struct HomeView: View {
                     if store.data.config.goal > 0 {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Text("Meta mensual").font(.headline)
+                                Text(L10n.string("Meta mensual")).font(.headline)
                                 Spacer()
-                                Text("\(Int(min(100, max(0, profits.month / store.data.config.goal * 100))))%")
+                                Text(L10n.format("%d%%", Int(min(100, max(0, profits.month / store.data.config.goal * 100)))))
                                     .font(.caption.weight(.semibold)).foregroundColor(AppTheme.accent)
                             }
                             ProgressView(value: min(1, max(0, profits.month / store.data.config.goal)))
                                 .tint(AppTheme.accent)
                                 .animation(reduceMotion || !store.data.config.effects ? nil : AppMotion.standard, value: profits.month)
                             if profits.month >= store.data.config.goal {
-                                Label("Meta mensual alcanzada", systemImage: "checkmark.seal.fill")
+                                Label(L10n.string("Meta mensual alcanzada"), systemImage: "checkmark.seal.fill")
                                     .font(.subheadline.weight(.semibold)).foregroundColor(.green)
                                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
                             } else {
-                                Text("Restan \(UIFormat.cup(max(0, store.data.config.goal - profits.month))) según tus registros.")
+                                Text(L10n.format("Restan %@ según tus registros.", UIFormat.cup(max(0, store.data.config.goal - profits.month))))
                                     .font(.caption).foregroundColor(.secondary)
                                     .transition(.opacity)
                             }
-                            Text("\(UIFormat.cup(profits.month)) de \(UIFormat.cup(store.data.config.goal))")
+                            Text(L10n.format("%@ de %@", UIFormat.cup(profits.month), UIFormat.cup(store.data.config.goal)))
                                 .font(.caption).foregroundColor(.secondary)
                         }
                         .padding(14).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
@@ -626,13 +713,14 @@ struct HomeView: View {
                         actionTitle: currentStep.actionTitle,
                         symbol: currentStep.symbol,
                         tint: store.protectedLoadFailure ? .orange : (currentStep.actionTitle == nil ? .green : AppTheme.accent),
+                        onTint: store.protectedLoadFailure ? .white : preferences.palette.onAccentColor,
                         motionEnabled: motionEnabled,
                         action: performNextStep
                     )
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Acciones rápidas").font(.headline)
-                        Text("Lo más frecuente, sin tener que buscarlo en las pestañas.")
+                        Text(L10n.string("Acciones rápidas")).font(.headline)
+                        Text(L10n.string("Lo más frecuente, sin tener que buscarlo en las pestañas."))
                             .font(.subheadline).foregroundColor(.secondary)
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                             QuickActionCard(title: "Nueva compra", subtitle: "Registrar paquete", symbol: "shippingbox", motionEnabled: motionEnabled, action: { open(.purchase) })
@@ -658,8 +746,8 @@ struct HomeView: View {
                 }
             }
             .background(Color(.systemBackground).ignoresSafeArea())
-            .navigationTitle("Mercora")
-            .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Text("1 USD = \(UIFormat.number(store.data.config.rate, digits: 0)) CUP").font(.caption.weight(.semibold)) } }
+            .navigationTitle(L10n.string("Mercora"))
+            .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Text(L10n.format("1 USD = %@ CUP", UIFormat.number(store.data.config.rate, digits: 0))).font(.caption.weight(.semibold)) } }
             .sheet(item: $destination) { selected in
                 switch selected {
                 case .purchase: PurchaseFormView()
@@ -689,7 +777,7 @@ struct HomeView: View {
 
     private func performNextStep() {
         switch nextStep {
-        case .restoreData: openTab(4)
+        case .restoreData: openTab(5)
         case .addProduct: open(.product)
         case .receivePurchase: openTab(1)
         case .updateLocalPrice: openInventory()
@@ -705,6 +793,7 @@ private struct HomeNextStepCard: View {
     let actionTitle: String?
     let symbol: String
     let tint: Color
+    let onTint: Color
     let motionEnabled: Bool
     let action: () -> Void
 
@@ -720,9 +809,9 @@ private struct HomeNextStepCard: View {
                     .id(symbol)
                     .transition(.scale(scale: 0.85).combined(with: .opacity))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(actionTitle == nil ? "ESTADO ACTUAL" : "TU SIGUIENTE PASO")
+                    Text(L10n.string(actionTitle == nil ? "ESTADO ACTUAL" : "TU SIGUIENTE PASO"))
                         .font(.caption2.weight(.bold)).tracking(1.0).foregroundColor(.secondary)
-                    Text(title)
+                    Text(L10n.string(title))
                         .font(.headline.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
                         .id(title)
@@ -730,22 +819,22 @@ private struct HomeNextStepCard: View {
                 }
                 Spacer(minLength: 0)
             }
-            Text(detail)
+            Text(L10n.string(detail))
                 .font(.subheadline).foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .id(detail)
                 .transition(.opacity)
             if let actionTitle = actionTitle {
-                Text("Sugerencia opcional, basada en tus registros locales.")
+                Text(L10n.string("Sugerencia opcional, basada en tus registros locales."))
                     .font(.caption).foregroundColor(.secondary)
                 Button(action: action) {
                     HStack {
-                        Text(actionTitle)
+                        Text(L10n.string(actionTitle))
                         Spacer()
                         Image(systemName: "arrow.right").accessibilityHidden(true)
                     }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundColor(.white)
+                    .foregroundColor(onTint)
                     .padding(.horizontal, 14)
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
@@ -753,7 +842,7 @@ private struct HomeNextStepCard: View {
                     .transition(.opacity)
                 }
                 .buttonStyle(InteractiveButtonStyle(enabled: motionEnabled))
-                .accessibilityHint("Abre la pantalla relacionada con este paso. Puedes ignorarlo y seguir usando Mercora.")
+                .accessibilityHint(L10n.string("Abre la pantalla relacionada con este paso. Puedes ignorarlo y seguir usando Mercora."))
             }
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -792,8 +881,8 @@ private struct QuickActionCard: View {
                     .frame(width: 34, height: 34)
                     .background(AppTheme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.subheadline.weight(.semibold)).foregroundColor(.primary)
-                    Text(subtitle).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(L10n.string(title)).font(.subheadline.weight(.semibold)).foregroundColor(.primary)
+                    Text(L10n.string(subtitle)).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
@@ -861,7 +950,7 @@ struct MetricCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(title.uppercased()).font(.caption2.weight(.bold)).foregroundColor(.secondary)
+            Text(L10n.string(title).uppercased(with: AppLanguage.current.locale)).font(.caption2.weight(.bold)).foregroundColor(.secondary)
             Text(value)
                 .id(value)
                 .font(.headline.weight(.bold))
@@ -894,7 +983,7 @@ struct StatusBadge: View {
     let color: Color
 
     var body: some View {
-        Text(title)
+        Text(L10n.string(title))
             .font(.caption.weight(.semibold))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
@@ -902,7 +991,7 @@ struct StatusBadge: View {
             .padding(.vertical, 5)
             .foregroundColor(color)
             .background(color.opacity(0.14), in: Capsule())
-            .accessibilityLabel("Estado: \(title)")
+            .accessibilityLabel(L10n.format("Estado: %@", L10n.string(title)))
     }
 }
 
@@ -949,22 +1038,47 @@ struct PurchasesView: View {
                                 .id(purchase.status)
                                 .transition(.scale(scale: 0.82, anchor: .trailing).combined(with: .opacity))
                         }
-                        Text("\(purchase.items.count) productos · \(purchase.weightLb.map { UIFormat.number($0, digits: 4) + " lb" + (purchase.weightIsEstimate ? " estimadas" : " reales") } ?? "sin peso registrado") · \(purchase.date)").font(.caption).foregroundColor(.secondary)
+                        Text(L10n.format("%@ · %@ · %@", L10n.format(purchase.items.count == 1 ? "%d producto" : "%d productos", purchase.items.count), purchase.weightLb.map { L10n.format(purchase.weightIsEstimate ? "%@ lb estimadas" : "%@ lb reales", UIFormat.number($0, digits: 4)) } ?? L10n.string("sin peso registrado"), purchase.date == "Fecha no registrada" ? L10n.string(purchase.date) : purchase.date)).font(.caption).foregroundColor(.secondary)
                         if purchase.totalCostCUP > 0 {
-                            Text("Costo guardado: \(UIFormat.cup(purchase.totalCostCUP))").font(.subheadline.weight(.semibold))
+                            Text(L10n.format("Costo puesto guardado: %@", UIFormat.cup(purchase.totalCostCUP))).font(.subheadline.weight(.semibold))
+                            DisclosureGroup(L10n.string("Ver distribución guardada por producto")) {
+                                KeyValueRow(title: L10n.string("Mercancía"), value: UIFormat.cup(purchase.totalValueCUP))
+                                KeyValueRow(title: L10n.string("Flete"), value: UIFormat.cup(purchase.totalShippingCUP))
+                                KeyValueRow(title: L10n.string("Otros costos adicionales"), value: UIFormat.cup(purchase.additionalCostsCUP))
+                                ForEach(purchase.ancillaryExpenses) { expense in
+                                    Text(L10n.format("%@ · %@ · %@", L10n.string(expense.category.rawValue), UIFormat.cup(expense.amountCUP), expense.note))
+                                        .font(.caption2).foregroundColor(.secondary)
+                                }
+                                ForEach(purchase.items) { item in
+                                    if let landed = item.landedCostCUP {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(item.name).font(.caption.weight(.semibold))
+                                            Text(L10n.format("Mercancía %@ · flete %@ · otros %@", UIFormat.cup(item.allocatedMerchandiseCUP ?? 0), UIFormat.cup(item.allocatedShippingCUP ?? 0), UIFormat.cup(item.allocatedAdditionalCostsCUP ?? 0))).font(.caption2).foregroundColor(.secondary)
+                                            Text(L10n.format("Costo puesto por paquete %@ · piezas por paquete %d", UIFormat.cup(item.landedCostPerPurchaseUnitCUP ?? 0), item.piecesPerUnit)).font(.caption2)
+                                            Text(L10n.format("Costo puesto asignado en esta línea %@", UIFormat.cup(landed))).font(.caption2).foregroundColor(.secondary)
+                                        }
+                                    } else {
+                                        Text(L10n.format("%@ · desglose histórico por artículo no disponible", item.name)).font(.caption).foregroundColor(.secondary)
+                                    }
+                                }
+                                Text(L10n.string("Los importes por línea son snapshots guardados al registrar la compra. Otros costos se distribuyeron según el valor de mercancía; el flete sigue el método indicado al calcularla." )).font(.caption2).foregroundColor(.secondary)
+                            }
                         } else {
-                            Text("Costo histórico por producto: revisa Inventario.").font(.subheadline.weight(.semibold))
+                            Text(L10n.string("Costo histórico por producto: revisa Inventario.")).font(.subheadline.weight(.semibold))
                         }
-                        if purchase.legacySnapshot { Text("Compra histórica: no se recalculó con las nuevas reglas; los costos de cada producto se conservan.").font(.caption).foregroundColor(.orange) }
+                        if let receivedDate = purchase.receivedDate {
+                            Text(L10n.format("Recibida el %@", receivedDate)).font(.caption).foregroundColor(.secondary)
+                        }
+                        if purchase.legacySnapshot { Text(L10n.string("Compra histórica: no se recalculó con las nuevas reglas; los costos de cada producto se conservan.")).font(.caption).foregroundColor(.orange) }
                         if purchase.status != "recibida" {
-                            Button("Marcar como recibida") { markReceived(purchase.id) }
+                            Button(L10n.string("Marcar como recibida")) { markReceived(purchase.id) }
                                 .buttonStyle(.bordered)
                         }
                     }
                     .padding(.vertical, 4)
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         if purchase.status != "recibida" {
-                            Button { markReceived(purchase.id) } label: { Label("Recibida", systemImage: "checkmark.circle") }
+                            Button { markReceived(purchase.id) } label: { Label(L10n.string("Recibida"), systemImage: "checkmark.circle") }
                                 .tint(.green)
                         }
                     }
@@ -974,11 +1088,11 @@ struct PurchasesView: View {
             .listStyle(.insetGrouped)
             .animation(motionEnabled ? AppMotion.subtle : nil, value: visiblePurchases.map(\.id))
             .animation(motionEnabled ? AppMotion.subtle : nil, value: visiblePurchases.map(\.status))
-            .searchable(text: $searchText, prompt: "Compra o artículo")
-            .navigationTitle("Compras")
+            .searchable(text: $searchText, prompt: L10n.string("Compra o artículo"))
+            .navigationTitle(L10n.string("Compras"))
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { AppMotion.perform(motionEnabled) { showAdd = true } } label: { Label("Nueva", systemImage: "plus") }
+                    Button { AppMotion.perform(motionEnabled) { showAdd = true } } label: { Label(L10n.string("Nueva"), systemImage: "plus") }
                         .buttonStyle(InteractiveButtonStyle(enabled: motionEnabled))
                 }
             }

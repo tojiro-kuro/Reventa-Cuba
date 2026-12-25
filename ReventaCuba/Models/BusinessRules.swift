@@ -9,11 +9,11 @@ enum BusinessRuleError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalid(let message): return message
-        case .weightsNotConfigured: return "Configura en Ajustes el peso estimado en lb por pieza para ligero, normal y pesado. Son referencias editables, no pesos medidos."
-        case .missingProduct: return "No se encontró el producto asociado."
-        case .notEnoughStock: return "No hay piezas disponibles suficientes."
-        case .protectedData: return "Los datos existentes no se pudieron leer. Importa un respaldo válido antes de guardar."
+        case .invalid(let message): return L10n.string(message)
+        case .weightsNotConfigured: return L10n.string("Configura en Ajustes el peso estimado en lb por pieza para ligero, normal y pesado. Son referencias editables, no pesos medidos.")
+        case .missingProduct: return L10n.string("No se encontró el producto asociado.")
+        case .notEnoughStock: return L10n.string("No hay piezas disponibles suficientes.")
+        case .protectedData: return L10n.string("Los datos existentes no se pudieron leer. Importa un respaldo válido antes de guardar.")
         }
     }
 }
@@ -21,14 +21,64 @@ enum BusinessRuleError: LocalizedError {
 struct PurchaseCalculation {
     let merchandiseCUP: Double
     let shippingCUP: Double
+    let additionalCostsCUP: Double
     let totalCUP: Double
     let estimatedWeightLb: Double
     let shippingWeightLb: Double
+    /// Cost per purchased unit (package or selected purchase unit), including allocated ancillary costs.
     let itemUnitCosts: [Double]
+    let itemMerchandiseShares: [Double]
     let itemShippingShares: [Double]
+    let itemAdditionalCostShares: [Double]
 }
 
 enum BusinessRules {
+    /// Round each allocation to cents, then place any rounding remainder on the largest line so shares add exactly to the displayed total.
+    static func centAllocatedShares(_ rawShares: [Double], total: Double) -> [Double] {
+        guard !rawShares.isEmpty else { return [] }
+        var result = rawShares.map { max(0, $0.roundedCents) }
+        let target = max(0, total.roundedCents)
+        let remainder = (target - result.reduce(0, +)).roundedCents
+        if let index = rawShares.indices.max(by: { rawShares[$0] < rawShares[$1] }) {
+            let corrected = result[index] + remainder
+            if corrected >= -0.000001 { result[index] = max(0, corrected).roundedCents }
+        }
+        return result
+    }
+
+    /// Splits each expense by merchandise value, then reconciles penny rounding so both
+    /// every expense row and each product column match their stored totals exactly.
+    static func allocatePurchaseExpenseMatrix(expenses: [PurchaseExpenseItem], merchandiseShares: [Double],
+                                              targetProductShares: [Double]) -> [[Double]] {
+        guard !expenses.isEmpty, !merchandiseShares.isEmpty,
+              merchandiseShares.count == targetProductShares.count else { return [] }
+        let merchandiseTotal = merchandiseShares.reduce(0, +)
+        guard merchandiseTotal.isFinite, merchandiseTotal > 0 else { return [] }
+        var matrix = expenses.map { expense in
+            let raw = merchandiseShares.map { expense.amountCUP * $0 / merchandiseTotal }
+            return centAllocatedShares(raw, total: expense.amountCUP)
+        }
+        let actualByProduct = merchandiseShares.indices.map { column in
+            matrix.reduce(0.0) { $0 + $1[column] }
+        }
+        var surplus = actualByProduct.indices.map { max(0, actualByProduct[$0] - targetProductShares[$0]) }
+        var deficit = actualByProduct.indices.map { max(0, targetProductShares[$0] - actualByProduct[$0]) }
+        for source in actualByProduct.indices where surplus[source] >= 0.005 {
+            for destination in actualByProduct.indices where deficit[destination] >= 0.005 && source != destination {
+                for row in matrix.indices where surplus[source] >= 0.005 && deficit[destination] >= 0.005 {
+                    let possible = min(min(surplus[source], deficit[destination]), matrix[row][source])
+                    let cents = (possible * 100).rounded(.down) / 100
+                    guard cents >= 0.01 else { continue }
+                    matrix[row][source] -= cents
+                    matrix[row][destination] += cents
+                    surplus[source] -= cents
+                    deficit[destination] -= cents
+                }
+            }
+        }
+        return matrix
+    }
+
     static func lineValue(price: Double, currency: String, rate: Double, quantity: Int) -> Double {
         guard price.isFinite, price > 0, quantity > 0 else { return 0 }
         let exchange = currency == "USD" ? rate : 1
@@ -45,7 +95,7 @@ enum BusinessRules {
 
     static func calculate(items: [PurchaseItem], actualPackageWeightLb: Double?, config: AppConfig,
                           rate: Double? = nil, taxPerLb: Double? = nil,
-                          manualShippingCUP: Double? = nil) throws -> PurchaseCalculation {
+                          manualShippingCUP: Double? = nil, additionalCostsCUP: Double = 0) throws -> PurchaseCalculation {
         guard !items.isEmpty else { throw BusinessRuleError.invalid("Agrega al menos un producto.") }
         let exchangeRate = rate ?? config.rate
         let perLb = taxPerLb ?? config.taxPerLb
@@ -56,6 +106,9 @@ enum BusinessRules {
         }
         if let manual = manualShippingCUP, !manual.isFinite || manual < 0 {
             throw BusinessRuleError.invalid("El flete manual total debe ser un número igual o mayor que cero.")
+        }
+        guard additionalCostsCUP.isFinite, additionalCostsCUP >= 0 else {
+            throw BusinessRuleError.invalid("Los costos adicionales de compra deben ser iguales o mayores que cero.")
         }
         var totalMerchandise = 0.0
         var lineWeights: [Double] = []
@@ -154,16 +207,26 @@ enum BusinessRules {
             }
             shippingTotal = shares.reduce(0, +)
         }
-        let total = totalMerchandise + shippingTotal
+        let rawAdditionalShares = lineValues.map { totalMerchandise > 0 ? additionalCostsCUP * $0 / totalMerchandise : 0 }
+        let merchandiseShares = centAllocatedShares(lineValues, total: totalMerchandise)
+        let shippingShares = centAllocatedShares(shares, total: shippingTotal)
+        let additionalShares = centAllocatedShares(rawAdditionalShares, total: additionalCostsCUP)
         var unitCosts: [Double] = []
         for index in items.indices {
-            unitCosts.append((lineValues[index] + shares[index]) / Double(max(1, items[index].qty)))
+            unitCosts.append((merchandiseShares[index] + shippingShares[index] + additionalShares[index]) / Double(max(1, items[index].qty)))
         }
-        guard total.isFinite, unitCosts.allSatisfy({ $0.isFinite }) else { throw BusinessRuleError.invalid("El total excede el rango que puede calcularse.") }
-        return PurchaseCalculation(merchandiseCUP: totalMerchandise, shippingCUP: shippingTotal,
-                                   totalCUP: total, estimatedWeightLb: estimatedWeight,
-                                   shippingWeightLb: shippingWeight, itemUnitCosts: unitCosts,
-                                   itemShippingShares: shares)
+        let allocatedMerchandise = merchandiseShares.reduce(0, +)
+        let allocatedShipping = shippingShares.reduce(0, +)
+        let allocatedAdditional = additionalShares.reduce(0, +)
+        let total = allocatedMerchandise + allocatedShipping + allocatedAdditional
+        guard total.isFinite, unitCosts.allSatisfy({ $0.isFinite }), additionalShares.allSatisfy({ $0.isFinite }) else {
+            throw BusinessRuleError.invalid("El total excede el rango que puede calcularse.")
+        }
+        return PurchaseCalculation(merchandiseCUP: allocatedMerchandise, shippingCUP: allocatedShipping,
+                                   additionalCostsCUP: allocatedAdditional, totalCUP: total,
+                                   estimatedWeightLb: estimatedWeight, shippingWeightLb: shippingWeight,
+                                   itemUnitCosts: unitCosts, itemMerchandiseShares: merchandiseShares,
+                                   itemShippingShares: shippingShares, itemAdditionalCostShares: additionalShares)
     }
 
     static func multipliedCount(_ count: Int, by multiplier: Int) throws -> Int {
@@ -175,8 +238,8 @@ enum BusinessRules {
         return result
     }
 
-    /// Schema 4 changes inventory, sales, and order quantities from packages to individual pieces.
-    /// Purchases remain package-based; historical sale totals and order deposits are preserved.
+    /// Schema 4 converted quantities to individual pieces; schema 5 added costs, payments, and adjustments.
+    /// Schema 6 adds reversible money events and a dated baseline for future stock-history reconstruction.
     @discardableResult
     static func migrateToCurrentSchema(_ data: inout BusinessData) throws -> Bool {
         guard data.schemaVersion <= BusinessData.currentSchemaVersion else {
@@ -184,6 +247,7 @@ enum BusinessRules {
         }
         guard data.schemaVersion < BusinessData.currentSchemaVersion else { return false }
 
+        if data.schemaVersion < 4 {
         let piecesByProduct = Dictionary(data.products.map { ($0.id, $0.piecesPerUnit) }, uniquingKeysWith: { first, _ in first })
         for index in data.products.indices {
             let old = data.products[index]
@@ -218,6 +282,15 @@ enum BusinessRules {
             data.sales[index].unitPriceCUP = piecePrice
             data.sales[index].piecesPerUnit = pieces
             // revenue and profit are historical totals; leave them byte-for-byte equivalent in meaning.
+        }
+        }
+        if data.inventoryBaselines.isEmpty && !data.products.isEmpty {
+            let capturedAt = Date().timeIntervalSince1970
+            data.inventoryBaselines = data.products.map { product in
+                InventoryBaseline(productID: product.id, productName: product.name,
+                    quantityOnHand: product.arrived ? max(0, product.qty - product.sold) : 0,
+                    unitCostCUP: product.costCUP, date: DateStamp.today, capturedAt: capturedAt)
+            }
         }
         data.schemaVersion = BusinessData.currentSchemaVersion
         return true
@@ -283,7 +356,9 @@ enum BusinessRules {
               data.config.usualShippingMinLb.isFinite, data.config.usualShippingMinLb > 0,
               data.config.usualShippingMaxLb.isFinite, data.config.usualShippingMaxLb >= data.config.usualShippingMinLb,
               data.purchases.count < 100_000, data.products.count < 100_000,
-              data.orders.count < 100_000, data.sales.count < 100_000 else {
+              data.orders.count < 100_000, data.sales.count < 100_000,
+              data.expenses.count < 100_000, data.inventoryAdjustments.count < 1_000_000,
+              data.inventoryBaselines.count < 100_000, data.inventoryMovements.count < 1_000_000 else {
             throw BusinessRuleError.invalid("La versión, configuración o estructura del respaldo no es válida.")
         }
         for estimate in [data.config.weightEstimates.lightLb, data.config.weightEstimates.normalLb, data.config.weightEstimates.heavyLb].compactMap({ $0 }) {
@@ -300,16 +375,20 @@ enum BusinessRules {
         }
         for order in data.orders {
             let total = order.price * Double(order.qty)
+            let paymentTotal = order.payments.reduce(0.0) { $0 + $1.signedAmountCUP }
             guard order.qty >= 0, order.piecesPerUnit > 0,
                   order.price.isFinite, order.price >= 0, order.deposit.isFinite, order.deposit >= 0,
-                  total.isFinite, order.deposit <= total else {
+                  total.isFinite, order.deposit <= total,
+                  order.payments.allSatisfy({ $0.amountCUP.isFinite && $0.amountCUP > 0 && !$0.method.isEmpty && $0.method.count <= 80 && $0.note.count <= 300 }),
+                  paymentTotal.isFinite, abs(paymentTotal - order.deposit) <= 0.005 else {
                 throw BusinessRuleError.invalid("Un pedido del respaldo contiene cantidades o importes no válidos.")
             }
         }
         for sale in data.sales {
             guard sale.qty >= 0, sale.piecesPerUnit > 0,
                   sale.unitPriceCUP.isFinite, sale.unitPriceCUP >= 0,
-                  sale.revenue.isFinite, sale.revenue >= 0, sale.profit.isFinite else {
+                  sale.revenue.isFinite, sale.revenue >= 0, sale.profit.isFinite,
+                  sale.directCostsCUP.isFinite, sale.directCostsCUP >= 0 else {
                 throw BusinessRuleError.invalid("Una venta del respaldo contiene cantidades o importes no válidos.")
             }
         }
@@ -318,19 +397,117 @@ enum BusinessRules {
                   purchase.taxPerLb.isFinite, purchase.taxPerLb >= 0,
                   purchase.totalValueCUP.isFinite, purchase.totalValueCUP >= 0,
                   purchase.totalShippingCUP.isFinite, purchase.totalShippingCUP >= 0,
+                  purchase.additionalCostsCUP.isFinite, purchase.additionalCostsCUP >= 0,
                   purchase.totalCostCUP.isFinite, purchase.totalCostCUP >= 0,
+                  purchase.ancillaryExpenses.count <= 10_000,
+                  purchase.ancillaryExpenses.allSatisfy({ $0.amountCUP.isFinite && $0.amountCUP > 0 && $0.note.count <= 300 }),
                   purchase.weightLb.map({ $0.isFinite && $0 > 0 }) ?? true else {
                 throw BusinessRuleError.invalid("Una compra del respaldo contiene tasas, pesos o costos no válidos.")
             }
+            if !purchase.ancillaryExpenses.isEmpty {
+                let expenseSum = purchase.ancillaryExpenses.reduce(0.0) { $0 + $1.amountCUP }
+                let itemIDs = Set(purchase.items.map(\\.id))
+                let hasExpenseAllocations = purchase.ancillaryExpenses.contains { !$0.allocations.isEmpty }
+                guard expenseSum.isFinite, abs(expenseSum - purchase.additionalCostsCUP) <= 0.01,
+                      purchase.ancillaryExpenses.allSatisfy({ expense in
+                          expense.allocations.count <= purchase.items.count &&
+                          Set(expense.allocations.map(\.purchaseItemID)).count == expense.allocations.count &&
+                          expense.allocations.allSatisfy { itemIDs.contains($0.purchaseItemID) && $0.amountCUP.isFinite && $0.amountCUP > 0 } &&
+                          (!hasExpenseAllocations || !expense.allocations.isEmpty) &&
+                          (expense.allocations.isEmpty || abs(expense.allocations.reduce(0) { $0 + $1.amountCUP } - expense.amountCUP) <= 0.01)
+                      }) else {
+                    throw BusinessRuleError.invalid("Los gastos detallados o sus repartos por producto no coinciden con el total adicional de la compra.")
+                }
+                if hasExpenseAllocations {
+                    guard purchase.items.allSatisfy({ item in
+                        guard let storedAdditional = item.allocatedAdditionalCostsCUP else { return false }
+                        let itemTotal = purchase.ancillaryExpenses.flatMap(\.allocations)
+                            .filter { $0.purchaseItemID == item.id }.reduce(0.0) { $0 + $1.amountCUP }
+                        return abs(itemTotal - storedAdditional) <= 0.01
+                    }) else {
+                        throw BusinessRuleError.invalid("El reparto de gastos por producto no coincide con el costo adicional guardado en cada línea.")
+                    }
+                }
+            }
+            let hasAllocationSnapshots = purchase.items.contains { $0.landedCostCUP != nil || $0.allocatedMerchandiseCUP != nil || $0.allocatedShippingCUP != nil || $0.allocatedAdditionalCostsCUP != nil || $0.landedCostPerPurchaseUnitCUP != nil }
             for item in purchase.items {
                 guard item.price.isFinite, item.price > 0, item.qty > 0, item.piecesPerUnit > 0,
                       item.marketPriceCUP.isFinite, item.marketPriceCUP >= 0,
                       item.customWeightLbPerPiece.map({ $0.isFinite && $0 > 0 }) ?? true,
                       item.manualShippingCUPPerPiece.map({ $0.isFinite && $0 >= 0 }) ?? true,
+                      item.allocatedMerchandiseCUP.map({ $0.isFinite && $0 >= 0 }) ?? true,
+                      item.allocatedShippingCUP.map({ $0.isFinite && $0 >= 0 }) ?? true,
+                      item.allocatedAdditionalCostsCUP.map({ $0.isFinite && $0 >= 0 }) ?? true,
+                      item.landedCostCUP.map({ $0.isFinite && $0 >= 0 }) ?? true,
+                      item.landedCostPerPurchaseUnitCUP.map({ $0.isFinite && $0 >= 0 }) ?? true,
                       item.currency == "USD" || item.currency == "CUP" else {
                     throw BusinessRuleError.invalid("Un artículo de compra del respaldo contiene datos no válidos.")
                 }
+                if hasAllocationSnapshots {
+                    guard let merchandise = item.allocatedMerchandiseCUP,
+                          let freight = item.allocatedShippingCUP,
+                          let additional = item.allocatedAdditionalCostsCUP,
+                          let landed = item.landedCostCUP,
+                          let perUnit = item.landedCostPerPurchaseUnitCUP,
+                          abs(landed - merchandise - freight - additional) <= 0.005,
+                          abs(landed - perUnit * Double(item.qty)) <= 0.01 else {
+                        throw BusinessRuleError.invalid("El respaldo contiene una distribución de costos de compra incompleta o inconsistente.")
+                    }
+                }
             }
+            if hasAllocationSnapshots {
+                guard purchase.items.allSatisfy({ $0.landedCostCUP != nil }),
+                      abs(purchase.items.compactMap(\.allocatedMerchandiseCUP).reduce(0, +) - purchase.totalValueCUP) <= 0.01,
+                      abs(purchase.items.compactMap(\.allocatedShippingCUP).reduce(0, +) - purchase.totalShippingCUP) <= 0.01,
+                      abs(purchase.items.compactMap(\.allocatedAdditionalCostsCUP).reduce(0, +) - purchase.additionalCostsCUP) <= 0.01,
+                      abs(purchase.items.compactMap(\.landedCostCUP).reduce(0, +) - purchase.totalCostCUP) <= 0.01 else {
+                    throw BusinessRuleError.invalid("Las distribuciones por producto no coinciden con los totales guardados de la compra.")
+                }
+            }
+        }
+        var expenseIDs = Set<String>()
+        var originalExpenses: [String: BusinessExpense] = [:]
+        var reversalTotals: [String: Double] = [:]
+        for expense in data.expenses {
+            guard expenseIDs.insert(expense.id).inserted,
+                  expense.amountCUP.isFinite, expense.amountCUP > 0,
+                  expense.note.count <= 500 else {
+                throw BusinessRuleError.invalid("Un gasto del respaldo contiene un identificador, importe o descripción no válidos.")
+            }
+            if expense.reversalOfID == nil {
+                originalExpenses[expense.id] = expense
+            } else if let originalID = expense.reversalOfID {
+                reversalTotals[originalID, default: 0] += expense.amountCUP
+            }
+        }
+        for expense in data.expenses where expense.reversalOfID != nil {
+            guard let originalID = expense.reversalOfID,
+                  let original = originalExpenses[originalID], original.category == expense.category else {
+                throw BusinessRuleError.invalid("Un reverso de gasto no tiene un gasto original válido.")
+            }
+        }
+        for (originalID, reversed) in reversalTotals {
+            guard let original = originalExpenses[originalID], reversed.isFinite,
+                  reversed <= original.amountCUP + 0.005 else {
+                throw BusinessRuleError.invalid("Los reversos de un gasto superan el importe original.")
+            }
+        }
+        let productIDs = Set(data.products.map(\.id))
+        for adjustment in data.inventoryAdjustments {
+            guard !adjustment.productID.isEmpty, adjustment.quantityDelta != 0,
+                  adjustment.unitCostCUP.isFinite, adjustment.unitCostCUP >= 0,
+                  !adjustment.reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  adjustment.reason.count <= 300,
+                  productIDs.contains(adjustment.productID) else {
+                throw BusinessRuleError.invalid("Un ajuste de inventario del respaldo contiene datos no válidos.")
+            }
+        }
+        let baselineIDs = data.inventoryBaselines.map(\.productID)
+        let baselineIDSet = Set(baselineIDs)
+        guard baselineIDSet.count == baselineIDs.count,
+              data.inventoryBaselines.allSatisfy({ !$0.productID.isEmpty && $0.quantityOnHand >= 0 && $0.unitCostCUP.isFinite && $0.unitCostCUP >= 0 && DateStamp.date(from: $0.date) != nil && $0.capturedAt.isFinite }),
+              data.inventoryMovements.allSatisfy({ baselineIDSet.contains($0.productID) && ($0.quantityDelta != 0 || abs($0.valuationAdjustmentCUP) > 0.000001) && $0.unitCostCUP.isFinite && $0.unitCostCUP >= 0 && $0.valuationAdjustmentCUP.isFinite && !$0.reason.isEmpty && $0.reason.count <= 300 && DateStamp.date(from: $0.date) != nil && $0.timestamp.isFinite }) else {
+            throw BusinessRuleError.invalid("El historial de inventario del respaldo contiene fechas, cantidades o costos no válidos.")
         }
     }
 }

@@ -15,7 +15,7 @@ defaults:
 jobs:
   build:
     # Standard GitHub-hosted macOS runner; public repositories qualify for free standard-runner use.
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - name: Checkout source
@@ -27,8 +27,6 @@ jobs:
       - name: Build device app without Apple Developer signing
         run: |
           set -euo pipefail
-          set -o pipefail
-          set +e
           xcodebuild \
             -project ReventaCuba.xcodeproj \
             -scheme ReventaCuba \
@@ -39,22 +37,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tee "$GITHUB_WORKSPACE/build-iphoneos.log"
-          build_status=${PIPESTATUS[0]}
-          set -e
-          if [ "$build_status" -ne 0 ]; then
-            grep -E "error:" "$GITHUB_WORKSPACE/build-iphoneos.log" | head -n 100 | while IFS= read -r line; do echo "::error::${line}"; done || true
-            exit "$build_status"
-          fi
-
-      - name: Upload build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Mercora-build-log
-          path: build-iphoneos.log
-          if-no-files-found: ignore
-          retention-days: 7
+            build
 
       - name: Package app as an IPA for TrollStore
         run: |
