@@ -468,6 +468,11 @@ struct SimulatorView: View {
         UIFormat.parse(additionalCosts).map { $0.isFinite && $0 >= 0 } ?? false
     }
     private var additionalCostsValue: Double { UIFormat.parse(additionalCosts) ?? 0 }
+    private var purchaseExpenseItems: [PurchaseExpenseItem] {
+        let amount = additionalCostsValue
+        guard amount.isFinite, amount > 0 else { return [] }
+        return [PurchaseExpenseItem(id: "simulator-additional-costs", category: .other, amountCUP: amount, note: "")]
+    }
     private var actualPackageWeightValue: Double? {
         let value = actualWeight.trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? nil : UIFormat.parse(value)
