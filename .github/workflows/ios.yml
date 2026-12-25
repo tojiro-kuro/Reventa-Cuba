@@ -61,14 +61,16 @@ jobs:
           set -e
           mkdir -p build/ios
           $GODOT_BIN --headless --path . --export-release "iOS" build/ios/Lua.ipa > export.log 2>&1 || true
-          grep -iE "error|failed" export.log | head -50 | while IFS= read -r line; do echo "::error::${line}"; done || true
+          tail -n 60 export.log | while IFS= read -r line; do echo "::error::${line}"; done || true
           find build -maxdepth 3 | head -80
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Lua-iOS-XcodeProject
-          path: Lua/build
+          path: |
+            Lua/build
+            Lua/export.log
           if-no-files-found: warn
 
       # ---------- B) IPA sin firmar para TrollStore ----------
