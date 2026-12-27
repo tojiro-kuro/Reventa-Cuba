@@ -124,7 +124,7 @@ python3 gen_levels.py   # salas -> game/data/rooms.json + previsualización
 |---|---|---|
 | Linux / Windows / Web / Android | Sí | `godot --headless --export-release "Linux" build/linux/lua.x86_64` |
 | macOS | Sí (sin firma) | `--export-release "macOS" build/macos/Lua.zip` |
-| **iOS** | **No** (necesita macOS + Xcode) | Ver **`docs/EXPORTAR_iOS.md`** y `.github/workflows/ios.yml` |
+| **iOS** | **Sí, con GitHub Actions** (`.ipa` sin firmar para TrollStore; no requiere Mac ni cuenta de pago) | Ver **`docs/EXPORTAR_iOS.md`** y `.github/workflows/ios.yml` (workflow sin ejecutar todavía en GitHub) |
 
 Las builds no van incluidas en el proyecto para que pese menos: se generan con los comandos de arriba (carpeta `build/`, ignorada por git).
 

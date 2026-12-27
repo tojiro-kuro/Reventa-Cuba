@@ -12,7 +12,10 @@ run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 config/icon="res://assets/sprites/icon.png"
 boot_splash/bg_color=Color(0.043, 0.051, 0.098, 1)
-boot_splash/show_image=false
+boot_splash/image="res://assets/splash/splash.png"
+boot_splash/fullsize=true
+boot_splash/use_filter=true
+boot_splash/show_image=true
 
 [autoload]
 
@@ -28,7 +31,7 @@ window/size/viewport_width=384
 window/size/viewport_height=216
 window/size/window_width_override=1152
 window/size/window_height_override=648
-window/stretch/mode="viewport"
+window/stretch/mode="canvas_items"
 window/stretch/aspect="keep"
 window/vsync/vsync_mode=1
 
@@ -44,6 +47,7 @@ anti_aliasing/quality/msaa_2d=0
 [physics]
 
 common/physics_ticks_per_second=60
+common/physics_interpolation=true
 2d/default_gravity=980.0
 
 [audio]

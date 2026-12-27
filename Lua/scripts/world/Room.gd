@@ -109,6 +109,10 @@ func _build_terrain() -> void:
 				if _tile_char(x - 1, y) != "#": mask |= 8
 				var src := Rect2i((mask % 4) * TILE, (mask / 4) * TILE, TILE, TILE)
 				img.blit_rect(atlas, src, Vector2i(x * TILE, y * TILE))
+			elif c == "=":
+				# plataforma atravesable: se dibuja el borde superior de la piedra (la colision
+				# empieza 1 px bajo la fila, igual que el dibujo)
+				img.blit_rect(atlas, Rect2i(TILE, 0, TILE, 6), Vector2i(x * TILE, y * TILE + 1))
 			elif c == "^":
 				img.blit_rect(spike_img, Rect2i(0, 0, TILE, TILE), Vector2i(x * TILE, y * TILE))
 				hazards.append(Rect2(x * TILE + 2, y * TILE + 6, TILE - 4, TILE - 6))

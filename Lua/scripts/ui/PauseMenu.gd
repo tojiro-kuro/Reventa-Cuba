@@ -5,6 +5,10 @@ extends CanvasLayer
 signal closed
 
 const TABS := ["ESTADO", "DIARIO", "MEJORAS", "LOGROS", "OPCIONES"]
+# Cabecera de pestañas: cada pestaña ocupa una franja fija (también es la zona de toque).
+const TAB_X := 80.0
+const TAB_W := 42.0
+var tab_labels: Array[Label] = []
 
 const UPGRADES := [
 	{"id": "nail", "name": "LUZ MAS FIRME", "desc": "+1 de dano con el farol", "cost": 120, "max": 3},
@@ -28,6 +32,10 @@ func _ready() -> void:
 	layer = 30
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	visible = false
+	Touch.menu_tap.connect(_on_menu_tap)
+	tree_exiting.connect(func() -> void:
+		if Touch.menu_tap.is_connected(_on_menu_tap):
+			Touch.menu_tap.disconnect(_on_menu_tap))
 	root = Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(root)
@@ -41,6 +49,13 @@ func _ready() -> void:
 	title = Ui.title_label("PAUSA", 10, Ui.GOLD)
 	title.position = Vector2(24, 16)
 	root.add_child(title)
+	for i in TABS.size():
+		var tl := Ui.label(TABS[i], 6, Ui.DIM)
+		tl.position = Vector2(TAB_X + i * TAB_W, 19)
+		tl.size = Vector2(TAB_W, 10)
+		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		root.add_child(tl)
+		tab_labels.append(tl)
 	body = RichTextLabel.new()
 	body.bbcode_enabled = true
 	body.scroll_active = false
@@ -61,6 +76,7 @@ var _opened_frame := -1
 
 func show_menu(bench: bool) -> void:
 	open = true
+	Touch.menu_mode = true
 	_opened_frame = Engine.get_process_frames()  # la pulsacion que abrio el menu no debe cerrarlo
 	bench_mode = bench
 	visible = true
@@ -74,6 +90,7 @@ func show_menu(bench: bool) -> void:
 
 func close() -> void:
 	open = false
+	Touch.menu_mode = false
 	visible = false
 	get_tree().paused = false
 	closed.emit()
@@ -165,6 +182,10 @@ func _activate() -> void:
 					GS.options["touch"] = nxt.get(str(GS.options.get("touch", "auto")), "auto")
 					GS.save_options()
 				5:
+					Quality.toggle_counter()
+				6:
+					Quality.cycle_fps()
+				7:
 					_flash_msg("Volviendo al titulo...")
 					Engine.time_scale = 1.0
 					get_tree().paused = false
@@ -185,7 +206,31 @@ func _flash_msg(t: String) -> void:
 	msg = t
 	msg_t = 2.0
 
+## Toque en la cabecera: cambia de pestaña. Toque en el cuerpo: confirma la opcion marcada
+## (como el boton de salto). El stick sigue eligiendo fila, con el mismo empuje suave que en el titulo.
+func _on_menu_tap(p: Vector2) -> void:
+	if not open or not is_inside_tree():
+		return
+	if p.y >= 14.0 and p.y < 30.0 and p.x >= TAB_X and p.x < TAB_X + TAB_W * TABS.size():
+		var slot := int((p.x - TAB_X) / TAB_W)
+		if slot != tab:
+			tab = slot
+			sel = 0
+			scroll = 0
+			Au.sfx("select", 1.1, -10.0)
+			_refresh()
+		return
+	if p.y >= 32.0 and p.y < 186.0 and p.x >= 12.0 and p.x < 372.0:
+		_activate()
+		_refresh()
+
+func _refresh_tabs() -> void:
+	for i in tab_labels.size():
+		var on := i == tab
+		tab_labels[i].label_settings.font_color = Ui.GOLD if on else Ui.DIM
+
 func _refresh() -> void:
+	_refresh_tabs()
 	var lines: Array[String] = []
 	match TABS[tab]:
 		"DIARIO":
@@ -268,6 +313,8 @@ func _refresh() -> void:
 				"Volumen musica ......... %d%%" % int(float(GS.options.get("music", 0.8)) * 100.0),
 				"Volumen efectos ........ %d%%" % int(float(GS.options.get("sfx", 0.9)) * 100.0),
 				"Controles tactiles ..... %s" % _touch_label(),
+				"Contador de FPS ........ %s" % ("SI" if Quality.counter_on() else "NO"),
+				"Limite de FPS .......... %s" % Quality.fps_label(),
 				"Volver al titulo ....... [color=#ff6b5e]>>[/color]",
 			]
 			lines.append("[color=#8892b8]Ajusta el mundo a tu gusto.[/color]")
@@ -280,10 +327,21 @@ func _refresh() -> void:
 		footer.text = msg
 		footer.add_theme_color_override("font_color", Ui.GOLD)
 	else:
-		footer.text = "[< >] pestana   [^ v] mover   [E] elegir   [ESC] cerrar"
-		footer.add_theme_color_override("font_color", Ui.DIM)
+		_footer_hint()
+
+## Pie con las ayudas del metodo activo. Con táctil va a la izquierda, lejos del stick y de los botones.
+func _footer_hint() -> void:
+	if Hint.is_touch():
+		footer.position.x = 56.0
+		footer.text = "[toca] pestaña   [toca] elegir"
+	else:
+		footer.position.x = 24.0
+		footer.text = "[< >] pestaña   [^ v] mover   [E] elegir   [ESC] cerrar"
+	footer.add_theme_color_override("font_color", Ui.DIM)
 
 func _refresh_selection() -> void:
-	footer.text = msg if msg != "" else "   "
-	if msg != "":
-		footer.add_theme_color_override("font_color", Ui.GOLD)
+	if msg == "":
+		_footer_hint()
+		return
+	footer.text = msg
+	footer.add_theme_color_override("font_color", Ui.GOLD)
