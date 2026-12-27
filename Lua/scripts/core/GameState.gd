@@ -75,7 +75,7 @@ func _setup_input() -> void:
 	_add_action("attack", [KEY_X, KEY_J], [], [JOY_BUTTON_X], [])
 	_add_action("dash", [KEY_C, KEY_K], [], [JOY_BUTTON_B], [])
 	_add_action("cast", [KEY_V, KEY_L], [], [JOY_BUTTON_Y], [])
-	_add_action("focus", [KEY_A, KEY_I], [], [JOY_BUTTON_LEFT_SHOULDER], [])
+	_add_action("focus", [KEY_F, KEY_I], [], [JOY_BUTTON_LEFT_SHOULDER], [])
 	_add_action("interact", [KEY_E, KEY_ENTER, KEY_UP], [], [JOY_BUTTON_A], [])
 	_add_action("pause", [KEY_ESCAPE, KEY_P], [], [JOY_BUTTON_START], [])
 	_add_action("map", [KEY_M, KEY_TAB], [], [JOY_BUTTON_BACK], [])
@@ -296,7 +296,13 @@ func _clear_user_cfg() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://options.json"))
 
 # --- opciones -------------------------------------------------------------
-var options := {"crt": true, "shake": true, "music": 0.8, "sfx": 0.9, "damage_flash": true, "touch": "auto"}
+## Metodo de entrada detectado: "keyboard" (hay teclado) o "touch" (solo pantalla tactil).
+var input_mode := "keyboard"
+## Golpes recibidos por origen (depuracion y pruebas del bot)
+var hurt_log := {}
+var hit_log := {}   # golpes conectados por tipo de enemigo (solo medicion del bot)
+
+var options := {"crt": true, "shake": true, "music": 0.8, "sfx": 0.9, "damage_flash": true, "touch": "auto", "calidad": "auto", "fps": "auto"}
 
 func load_options() -> void:
 	if FileAccess.file_exists("user://options.json"):

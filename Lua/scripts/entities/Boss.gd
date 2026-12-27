@@ -115,7 +115,7 @@ func _physics_process(delta: float) -> void:
 				cooldown = 2.6
 	move_and_slide()
 	if not pl.dead and hurt_rect().grow(-6).intersects(pl.visible_rect()):
-		pl.hurt(1, global_position)
+		pl.hurt(1, global_position, "jefe")
 	# animacion y estado visual
 	Art.set_anim(sprite, "boss", "rage" if phase == 2 else "idle", t)
 	sprite.modulate = Color(2.4, 2.2, 2.2) if flash > 0.0 else (Color(1.2, 0.9, 0.9) if state == "telegraph" else Color(1, 1, 1))

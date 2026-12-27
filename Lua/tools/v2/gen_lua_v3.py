@@ -33,7 +33,7 @@ def run_pose(t):
     f_dx = round(4 * math.cos(a)); b_dx = round(-4 * math.cos(a))
     f_lift = max(0, round(2.2 * math.sin(a))); b_lift = max(0, round(-2.2 * math.sin(a)))
     bob = -1 if abs(math.sin(2 * a)) > 0.75 else 0
-    hd = round(1.5 * math.sin(a))
+    hd = round(3 * math.sin(a))
     return {"feet": [(CX + 3 + f_dx, GROUND - f_lift), (CX - 3 + b_dx, GROUND - b_lift)],
             "bob": bob, "wave": 1 + int(abs(math.sin(a)) * 2),
             "hand": (CX + 7, 22 + hd), "back_hand": (CX - 5, 22 - hd)}
@@ -44,7 +44,7 @@ def frames_def():
     for i in range(6):
         s = math.sin(2 * math.pi * i / 6)
         F["idle"].append(dict(bob=[0, 0, -1, -1, 0, 0][i], wave=[0, 1, 1, 2, 1, 0][i],
-                              hand=(CX + 7, 21 + [0, 1, 1, 1, 0, 0][i]), sy=1 - 0.02 * (1 - s) / 2))
+                              hand=(CX + 7, 21 + [0, 1, 1, 1, 0, 0][i]), sy=1 - 0.03 * (1 - s) / 2))
     # correr: 8 cuadros
     for i in range(8):
         F["run"].append(run_pose(i / 8))

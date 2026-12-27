@@ -19,7 +19,9 @@ void fragment() {
 	if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
 		COLOR = vec4(0.0, 0.0, 0.0, 1.0);
 	} else {
-		vec2 px = SCREEN_PIXEL_SIZE;
+		// tamaño de un pixel del juego (384x216) en UV: lineas y aberracion se miden
+		// en pixeles del juego, no de la ventana, para que no cambien con la resolucion.
+		vec2 px = vec2(1.0 / 384.0, 1.0 / 216.0);
 		vec3 col;
 		col.r = texture(screen_tex, uv + vec2(px.x * aberration, 0.0)).r;
 		col.g = texture(screen_tex, uv).g;

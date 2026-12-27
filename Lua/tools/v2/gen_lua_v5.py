@@ -62,6 +62,14 @@ def main():
     sheet.save(os.path.join(out, "player.png"))
     with open(os.path.join(out, "player_anchors.json"), "w") as f:
         json.dump({"cell": 32, "rows": anchors}, f)
+    # retrato (40x40) con el cuadro idle: marco de la interfaz + la figura centrada
+    from PIL import Image as _I
+    frame_idle = sheet.crop((0, 0, CW, CH))
+    port = _I.new("RGBA", (40, 40), (16, 20, 34, 255))
+    pd = ImageDraw.Draw(port)
+    pd.rectangle([0, 0, 39, 39], outline=(90, 102, 136, 255), width=2)
+    port.alpha_composite(frame_idle.resize((CW, CH), _I.NEAREST), (4, 4))
+    port.save(os.path.join(out, "portrait_lua.png"))
     print("->", sheet.size, "filas:", len(ROWS), "anclajes:", sum(len(r) for r in anchors))
 
 if __name__ == "__main__":

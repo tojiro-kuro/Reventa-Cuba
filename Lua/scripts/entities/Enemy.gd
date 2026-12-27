@@ -17,6 +17,12 @@ var dead := false
 var flash := 0.0
 var invuln := 0.0
 var cooldown := 0.0
+var windup := 0.0        # aviso antes del disparo del lanzador
+## Pruebas A/B del bot: BOT_LEGACY=1 usa el lanzador anterior (apunta al disparar, sin linea de vision).
+static var legacy_spitter := false
+var aim := Vector2.LEFT  # direccion fijada al empezar el aviso (se ve en la linea de puntos)
+var stun := 0.0          # aturdido por un golpe: no obedece a su IA
+var knock := Vector2.ZERO  # empuje del golpe, se frena con el tiempo
 var shoot_t := 0.0   # tiempo restante de la animacion de disparo
 var home := Vector2.ZERO
 var aggro := false
@@ -76,6 +82,22 @@ func _physics_process(delta: float) -> void:
 	var to_player: Vector2 = (pl.global_position - global_position) if pl else Vector2.ZERO
 	var dist: float = to_player.length()
 
+	if stun > 0.0:
+		# aturdido: solo empuje y gravedad, sin IA
+		stun -= delta
+		if kind == "flyer":
+			global_position += knock * delta
+		else:
+			velocity.x = knock.x
+			velocity.y = minf(velocity.y + GRAVITY * delta, 400.0)
+			move_and_slide()
+		knock.x = move_toward(knock.x, 0.0, 900.0 * delta)
+		knock.y = move_toward(knock.y, 0.0, 600.0 * delta)
+		if pl and not pl.dead and hurt_rect().grow(-2).intersects(pl.visible_rect()):
+			pl.hurt(damage, global_position, "contacto_" + kind)
+		_update_anim(delta)
+		return
+
 	match kind:
 		"walker":
 			velocity.y = minf(velocity.y + GRAVITY * delta, 400.0)
@@ -96,12 +118,20 @@ func _physics_process(delta: float) -> void:
 			velocity = Vector2.ZERO
 			if dist < 190.0:
 				aggro = true
-			if aggro and cooldown <= 0.0:
-				cooldown = 1.9
-				shoot_t = 0.4
-				var d := to_player.normalized()
-				world.spawn_projectile(global_position + d * 10.0, d * 135.0, false)
-				world.spawn_burst(global_position + d * 8.0, Color("#ff8a6b"), 5)
+			if aggro and cooldown <= 0.0 and windup <= 0.0 and pl and not pl.dead and (legacy_spitter or _has_los(pl.global_position)):
+				# aviso legible: fija la direccion ya y la muestra durante 0,42 s; solo si hay linea libre
+				windup = 0.42
+				cooldown = 2.1
+				aim = to_player.normalized()
+			if windup > 0.0:
+				windup -= delta
+				shoot_t = 0.1
+				queue_redraw()
+				if windup <= 0.0 and pl and not pl.dead:
+					var d := to_player.normalized() if legacy_spitter else aim
+					world.spawn_projectile(global_position + d * 10.0, d * 135.0, false)
+					world.spawn_burst(global_position + d * 8.0, Color("#ff8a6b"), 5)
+					shoot_t = 0.25
 				Au.sfx("spell", 0.7, -8.0)
 		"guardian":
 			velocity.y = minf(velocity.y + GRAVITY * delta, 460.0)
@@ -128,7 +158,7 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	# daño por contacto
 	if pl and not pl.dead and hurt_rect().grow(-2).intersects(pl.visible_rect()):
-		pl.hurt(damage, global_position)
+		pl.hurt(damage, global_position, "contacto_" + kind)
 	_update_anim(delta)
 
 func _far_off_screen_cull(_pl: Player) -> void:
@@ -173,9 +203,16 @@ func take_hit(dmg: int, from_pos: Vector2, pogo: bool) -> void:
 	GS.add_soul(11.0)
 	world.spawn_burst(global_position, Color("#ffd0a0"), 8)
 	world.hitstop(0.04)
-	if kind != "guardian" or pogo:
-		var d := 1.0 if global_position.x >= from_pos.x else -1.0
-		velocity = Vector2(d * (60.0 if kind != "guardian" else 10.0), -70.0 if kind != "guardian" else 0.0)
+	# aturdimiento y empuje (como un golpe de caballero: el enemigo retrocede y no reacciona)
+	var d := 1.0 if global_position.x >= from_pos.x else -1.0
+	var big := kind == "guardian"
+	stun = 0.08 if big else 0.2
+	windup = 0.0            # un golpe interrumpe el disparo en preparacion
+	queue_redraw()
+	dash_state = 0.0        # y la embestida del guardian
+	knock = Vector2(d * (40.0 if big else 190.0), -20.0 if big else -110.0)
+	if pogo:
+		knock = Vector2.ZERO
 	if hp <= 0:
 		_die()
 
@@ -193,3 +230,24 @@ func _die() -> void:
 	else:
 		room._spawn_pickup("mota", global_position)
 	queue_free()
+
+## Linea libre de muros entre el lanzador y el objetivo (muestreo cada 1/7 del trayecto).
+func _has_los(target: Vector2) -> bool:
+	if room == null:
+		return true
+	for i in range(1, 7):
+		if room.is_solid_at(global_position.lerp(target, float(i) / 7.0)):
+			return false
+	return true
+
+## Linea de puntos hacia la direccion comprometida, que se va apagando al disparar.
+func _draw() -> void:
+	if kind != "spitter" or windup <= 0.0 or legacy_spitter:
+		return
+	var k := 1.0 - windup / 0.42   # 0 al empezar el aviso, 1 al disparar
+	var col := Color(1.0, 0.55, 0.42, 0.25 + 0.5 * k)
+	var d := aim
+	var p := 12.0
+	while p < 74.0:
+		draw_line(d * p, d * minf(p + 4.0, 74.0), col, 1.0)
+		p += 8.0

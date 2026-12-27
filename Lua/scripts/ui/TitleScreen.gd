@@ -19,6 +19,7 @@ const ACH_ROWS := 8
 const HERO_POS := Vector2(44, 150)
 const HERO_SCALE := 2.5
 const MAIN_X := 92.0
+const OPT_STEP := 12.0           # paso entre filas de Opciones (8 filas en el panel)
 const MAIN_W := 200.0
 const ROW_Y := 82.0
 const ROW_H := 16.0
@@ -48,6 +49,9 @@ func _ready() -> void:
 	layer = 40
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	visible = true
+	Touch.menu_tap.connect(_on_menu_tap)
+	Touch.menu_mode = true
+	tree_exiting.connect(func() -> void: Touch.menu_mode = false)
 	var bg := Control.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -87,7 +91,7 @@ func _ready() -> void:
 	root.add_child(logo)
 
 	sub = _txt(root, "Y LA ÚLTIMA CHISPA", 0, 50, 384, 8, Ui.PALE)
-	_txt(root, "v1.0", 296, 4, 84, 8, SOFT, HORIZONTAL_ALIGNMENT_RIGHT)
+	_txt(root, "v1.0", 6, 4, 84, 8, SOFT, HORIZONTAL_ALIGNMENT_LEFT)
 
 	scan = Control.new()
 	scan.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -199,7 +203,19 @@ func _build_main() -> void:
 		var l := _txt(page, list[i], MAIN_X, ROW_Y + i * ROW_H, MAIN_W, 8,
 			Ui.GOLD if active else Ui.PALE, HORIZONTAL_ALIGNMENT_CENTER, active)
 		main_labels.append(l)
-	_txt(page, "cursores: elegir  ·  E: confirmar  ·  ESC: volver", 0, 192, 384, 16, SOFT, HORIZONTAL_ALIGNMENT_CENTER, false, Ui.font_soft)
+	var hint := "cursores: elegir  ·  E: confirmar  ·  ESC: volver"
+	var hx := 0.0
+	var hy := 192.0
+	var hw := 384.0
+	var ha := HORIZONTAL_ALIGNMENT_CENTER
+	if Touch.is_on():
+		# esquina superior izquierda, a la izquierda del logo: el stick y los botones ocupan la parte baja
+		hint = "toca una opción"
+		hx = 6.0
+		hy = 14.0
+		hw = 140.0
+		ha = HORIZONTAL_ALIGNMENT_LEFT
+	_txt(page, hint, hx, hy, hw, 16, SOFT, ha, false, Ui.font_soft)
 
 func _opt_rows() -> Array:
 	var crt := "SÍ" if bool(GS.options.get("crt", true)) else "NO"
@@ -214,6 +230,8 @@ func _opt_rows() -> Array:
 		["Volumen música", music],
 		["Volumen efectos", sfx],
 		["Controles táctiles", touch],
+		["Contador de FPS", "SÍ" if Quality.counter_on() else "NO"],
+		["Límite de FPS", Quality.fps_label()],
 		["Volver", ""],
 	]
 
@@ -223,12 +241,12 @@ func _build_options() -> void:
 	var rows := _opt_rows()
 	for i in rows.size():
 		var active := i == sel
-		var y := 72 + i * 16
+		var y := 72 + i * OPT_STEP
 		var col := Ui.GOLD if active else Ui.PALE
 		_txt(page, ("> " if active else "  ") + str(rows[i][0]), 56, y, 200, 8, col, HORIZONTAL_ALIGNMENT_LEFT, active)
 		if str(rows[i][1]) != "":
 			_txt(page, str(rows[i][1]), 232, y, 96, 8, col, HORIZONTAL_ALIGNMENT_RIGHT, active)
-	_txt(page, "izq/der: cambiar  ·  ESC: volver", 40, 170, 304, 16, SOFT, HORIZONTAL_ALIGNMENT_CENTER, false, Ui.font_soft)
+	_txt(page, "izq/der: cambiar  ·  ESC: volver", 40, 172, 304, 16, SOFT, HORIZONTAL_ALIGNMENT_CENTER, false, Ui.font_soft)
 
 func _build_achievements() -> void:
 	ach_ids = GS.ACHIEVEMENTS.keys()
@@ -369,6 +387,43 @@ func _draw_cursor() -> void:
 	c.draw_colored_polygon(PackedVector2Array([Vector2(lx, y - 4), Vector2(lx + 5, y), Vector2(lx, y + 4)]), Ui.GOLD)
 	c.draw_colored_polygon(PackedVector2Array([Vector2(rx, y - 4), Vector2(rx - 5, y), Vector2(rx, y + 4)]), Ui.GOLD)
 
+## Toque corto sobre una opcion: la elige y la confirma (como el boton de salto).
+func _on_menu_tap(p: Vector2) -> void:
+	if not is_inside_tree():
+		return
+	var before := screen
+	match screen:
+		"main":
+			for i in _main_items().size():
+				var y := ROW_Y + i * ROW_H
+				if p.x >= MAIN_X and p.x <= MAIN_X + MAIN_W and p.y >= y - 3.0 and p.y < y + ROW_H - 3.0:
+					sel = i
+					Au.sfx("confirm")
+					_activate()
+					break
+		"options":
+			for i in _opt_rows().size():
+				var y := 72 + i * OPT_STEP
+				if p.x >= 40 and p.x <= 344 and p.y >= y - 3.0 and p.y < y + 13.0:
+					sel = i
+					Au.sfx("confirm")
+					_activate()
+					break
+		"confirm":
+			for i in 2:
+				var y := 140 + i * 16
+				if p.x >= 62 and p.x <= 322 and p.y >= y - 3.0 and p.y < y + 13.0:
+					sel = i
+					Au.sfx("confirm")
+					_activate()
+					break
+		"achievements":
+			Au.sfx("select")
+			_back()
+	# si la opcion no cambio de pantalla, se redibuja para mostrar el nuevo valor
+	if is_inside_tree() and screen == before and screen != "":
+		_rebuild()
+
 ## Vuelve al menu principal desde cualquier submenu o confirmacion.
 func _back() -> void:
 	_show("main")
@@ -445,6 +500,10 @@ func _opt_change(dir: int) -> void:
 			GS.options["touch"] = nxt_touch.get(str(GS.options.get("touch", "auto")), "auto")
 			GS.save_options()
 		5:
+			Quality.toggle_counter()
+		6:
+			Quality.cycle_fps()
+		7:
 			if dir == 0:
 				_show("main")
 			return

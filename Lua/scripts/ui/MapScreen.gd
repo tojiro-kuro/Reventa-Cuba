@@ -150,6 +150,7 @@ func open_map(all_rooms: Dictionary, seen: Dictionary, cur: String, lp: Vector2,
 	_moth_vel = Vector2.ZERO
 	_moth_trail.clear()
 	open = true
+	Touch.map_open = true
 	_opened_frame = Engine.get_process_frames()
 	_bg.visible = true
 	_root.visible = true
@@ -167,6 +168,7 @@ func close_map() -> void:
 	if not open:
 		return
 	open = false
+	Touch.map_open = false
 	_bg.visible = false
 	_root.visible = false
 	set_process(false)

@@ -16,13 +16,13 @@ extends CanvasLayer
 const SHOW_ALPHA := 0.38         # opacidad de los botones en reposo
 const HOLD_ALPHA := 0.95
 const MIN_HOLD := 0.07           # segundos minimos de pulsacion de un boton (un toque corto no se pierde)
-const MIN_HIT := 14.0            # radio minimo de toque para los botones redondos
+const MIN_HIT := 18.0            # radio minimo de toque para los botones redondos
 const TOUCH_PAD := 6.0           # margen de toque alrededor de los botones cuadrados
 
 # Joystick flotante (coordenadas del viewport 384x216)
 const STICK_RADIUS := 22.0       # recorrido maximo de la base-knob
-const STICK_DEAD_IN := 0.14      # entra en juego al 14 % del radio
-const STICK_DEAD_OUT := 0.10     # sale al 10 % (histeresis: no tiembla en el borde)
+const STICK_DEAD_IN := 0.11      # entra en juego al 14 % del radio
+const STICK_DEAD_OUT := 0.08     # sale al 10 % (histeresis: no tiembla en el borde)
 const STICK_CURVE := 1.5         # curva de respuesta: finura cerca del centro, maximo al final
 const STICK_ZONE := Rect2(0, 92, 170, 124)   # donde puede nacer el stick
 const STICK_HINT := Vector2(34, 194)         # pista discreta en la esquina, lejos del personaje
@@ -34,12 +34,26 @@ const BUTTONS := [
 	{"id": "attack", "kind": "ci", "c": Vector2(298, 196), "r": 16, "action": "attack", "icon": "slash"},
 	{"id": "dash", "kind": "ci", "c": Vector2(294, 140), "r": 13, "action": "dash", "icon": "chevron", "gate": "dash"},
 	{"id": "cast", "kind": "ci", "c": Vector2(252, 166), "r": 13, "action": "cast", "icon": "orb"},
-	{"id": "focus", "kind": "ci", "c": Vector2(250, 200), "r": 12, "action": "focus", "icon": "ring"},
+	{"id": "focus", "kind": "ci", "c": Vector2(246, 202), "r": 12, "action": "focus", "icon": "ring"},
+	{"id": "interact", "kind": "ci", "c": Vector2(340, 108), "r": 15, "action": "interact", "icon": "talk"},
+	{"id": "map", "kind": "sq", "c": Vector2(316, 16), "r": 11, "action": "map", "icon": "map"},
+	{"id": "zoom", "kind": "sq", "c": Vector2(316, 60), "r": 11, "action": "map_zoom", "icon": "zoom", "gate": "map"},
 	{"id": "pause", "kind": "sq", "c": Vector2(360, 16), "r": 11, "action": "pause", "icon": "bars"},
 ]
 
+## Lo pone MapScreen: el boton de zoom solo aparece con el mapa abierto (como la tecla R).
+var map_open := false
+
+## Un toque corto (sin arrastrar, fuera de los botones) se avisa a los menus: asi se
+## puede elegir una opcion tocandola. Los menus lo escuchan; en el juego no hace nada.
+signal menu_tap(pos: Vector2)
+
+## Los menus activan esto mientras estan abiertos: el stick navega con un empuje mas suave.
+var menu_mode := false
+
 var pad: Control
 var _enabled := false
+var _touch := {}      # indice de dedo -> {start, t0, moved, btn}
 var _held := {}      # indice de toque -> id de boton
 var _count := {}     # id de boton -> dedos encima
 var _hover := {}     # id -> true mientras algun dedo lo mantiene
@@ -55,6 +69,7 @@ var _applied := {}              # acciones de movimiento ya aplicadas (evita lla
 
 func _ready() -> void:
 	layer = 20
+	GS.input_mode = "touch" if DisplayServer.is_touchscreen_available() else "keyboard"
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	pad = Control.new()
 	pad.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -69,9 +84,19 @@ func is_on() -> bool:
 		return true
 	if mode == "off":
 		return false
-	return DisplayServer.is_touchscreen_available()
+	# auto: solo en pantallas tactiles y mientras no haya teclado en uso
+	return DisplayServer.is_touchscreen_available() and str(GS.input_mode) == "touch"
+
+## Cambia el metodo de entrada: una tecla fisica pasa a "keyboard"; un toque, a "touch".
+func _set_input_mode(m: String) -> void:
+	if str(GS.input_mode) != m:
+		GS.input_mode = m
 
 func _process(_delta: float) -> void:
+	# Con un menu o el mapa abiertos, el HUD se dibuja por encima (si no, queda tapado).
+	var top := 61 if (menu_mode or map_open) else 20
+	if layer != top:
+		layer = top
 	var on := is_on()
 	if on != _enabled:
 		_enabled = on
@@ -82,21 +107,32 @@ func _process(_delta: float) -> void:
 		pad.queue_redraw()
 
 func _input(ev: InputEvent) -> void:
+	# deteccion de teclado externo (funciona aunque el HUD este oculto)
+	if ev is InputEventKey and ev.pressed and not ev.echo:
+		_set_input_mode("keyboard")
+	elif ev is InputEventScreenTouch and ev.pressed:
+		_set_input_mode("touch")
 	if not _enabled:
 		return
 	if ev is InputEventScreenTouch:
 		if ev.pressed:
+			_touch[ev.index] = {"start": ev.position, "t0": Time.get_ticks_msec(),
+					"moved": 0.0, "btn": _hit(ev.position) != ""}
 			# un dedo reclama un solo control: el stick si nace en su zona, si no un boton
 			if _stick_index == -1 and STICK_ZONE.has_point(ev.position) and _hit(ev.position) == "":
 				_stick_claim(ev.index, ev.position)
 			else:
 				_set_held(ev.index, _hit(ev.position))
 		else:
+			_finish_tap(ev.index, ev.position)
 			if ev.index == _stick_index:
 				_stick_release()
 			else:
 				_set_held(ev.index, "")
 	elif ev is InputEventScreenDrag:
+		if _touch.has(ev.index):
+			var info: Dictionary = _touch[ev.index]
+			info["moved"] = maxf(float(info["moved"]), (ev.position - info["start"]).length())
 		if ev.index == _stick_index:
 			_stick_move(ev.position)
 		else:
@@ -104,6 +140,16 @@ func _input(ev: InputEvent) -> void:
 			_set_held(ev.index, _hit(ev.position))
 
 # --- joystick flotante ----------------------------------------------------
+
+func _finish_tap(index: int, p: Vector2) -> void:
+	if not _touch.has(index):
+		return
+	var info: Dictionary = _touch[index]
+	_touch.erase(index)
+	var moved := maxf(float(info["moved"]), (p - info["start"]).length())
+	var quick := Time.get_ticks_msec() - int(info["t0"]) < 500
+	if quick and moved < 18.0 and not bool(info["btn"]):
+		menu_tap.emit(p)
 
 func _stick_claim(index: int, p: Vector2) -> void:
 	_stick_index = index
@@ -147,8 +193,9 @@ func _apply_stick() -> void:
 	var v := _stick_vec
 	_set_axis_action("move_left", maxf(0.0, -v.x))
 	_set_axis_action("move_right", maxf(0.0, v.x))
-	_set_axis_action("move_up", 1.0 if v.y < -UD_THRESHOLD else 0.0)
-	_set_axis_action("move_down", 1.0 if v.y > UD_THRESHOLD else 0.0)
+	var ud := 0.36 if menu_mode else UD_THRESHOLD
+	_set_axis_action("move_up", 1.0 if v.y < -ud else 0.0)
+	_set_axis_action("move_down", 1.0 if v.y > ud else 0.0)
 
 func _set_axis_action(action: String, strength: float) -> void:
 	var prev: float = float(_applied.get(action, 0.0))
@@ -178,6 +225,8 @@ func _hit(p: Vector2) -> String:
 func _gate_open(g: String) -> bool:
 	if g == "dash":
 		return GS.has_dash
+	if g == "map":
+		return map_open
 	return true
 
 func _action_of(id: String) -> String:
@@ -291,6 +340,21 @@ func _draw_stick() -> void:
 
 func _draw_icon(kind: String, c: Vector2, col: Color) -> void:
 	match kind:
+		"talk":
+			# burbuja de dialogo con cola
+			pad.draw_rect(Rect2(c + Vector2(-6, -5), Vector2(12, 8)), col, false, 1.0)
+			pad.draw_colored_polygon(PackedVector2Array([c + Vector2(-3, 3), c + Vector2(-1, 3), c + Vector2(-4, 6)]), col)
+			pad.draw_rect(Rect2(c + Vector2(-3, -2), Vector2(2, 2)), col, true)
+			pad.draw_rect(Rect2(c + Vector2(1, -2), Vector2(2, 2)), col, true)
+		"map":
+			# rejilla 2x2 del mapa
+			pad.draw_rect(Rect2(c + Vector2(-6, -6), Vector2(12, 12)), col, false, 1.0)
+			pad.draw_line(c + Vector2(-6, 0), c + Vector2(6, 0), col, 1.0)
+			pad.draw_line(c + Vector2(0, -6), c + Vector2(0, 6), col, 1.0)
+		"zoom":
+			# lupa
+			pad.draw_arc(c + Vector2(-1, -1), 4.5, 0.0, TAU, 16, col, 1.5, true)
+			pad.draw_line(c + Vector2(2, 2), c + Vector2(6, 6), col, 2.0)
 		"jump":
 			# flecha pixelada hacia arriba
 			var pts := [Vector2(0, -7), Vector2(6, 1), Vector2(2, 1), Vector2(2, 6), Vector2(-2, 6), Vector2(-2, 1), Vector2(-6, 1)]

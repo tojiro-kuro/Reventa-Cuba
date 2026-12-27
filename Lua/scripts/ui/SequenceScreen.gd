@@ -32,7 +32,7 @@ func _ready() -> void:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.modulate.a = 0.0
 	add_child(label)
-	hint = Ui.label("[E] continuar", 6, Ui.DIM)
+	hint = Ui.label(Hint.key("interact") + " continuar", 6, Ui.DIM)
 	hint.position = Vector2(0, 196)
 	hint.size = Vector2(384, 10)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

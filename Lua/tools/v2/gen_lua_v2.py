@@ -24,6 +24,10 @@ INK = rgb("#0b0e1a"); GOLD = rgb("#ffd479"); GOLD3 = rgb("#d67c2d")
 WHITE = rgb("#f4f7ff"); EMBER = rgb("#ff6b5e"); CYAN = rgb("#7fe8d8")
 SKIN = rgb("#f7e3c6"); CLOAK = rgb("#39466f"); CLOAK2 = rgb("#55689b")
 CLOAK_DK = rgb("#262f52"); BOOT = rgb("#1a1f33")
+# Lua nueva (rediseño): pelo castaño ceniza con un mechon de brasa, capa gris rasgada
+HAIR = rgb("#8b7f78"); HAIR2 = rgb("#b3a79c")
+CAPE = rgb("#9aa3b8"); CAPE2 = rgb("#c9d0de"); CAPE_DK = rgb("#5a6378")
+LEG = rgb("#4d5566"); LEG2 = rgb("#646c7e")
 
 CX = 16       # centro horizontal de la celda
 GROUND = 29   # fila de los pies en reposo
@@ -56,31 +60,50 @@ def figure(im, P):
     wave = P.get("wave", 0)
     # capa trasera que ondea
     back = [(CX + lean - 2, sh_y + 1), (CX + lean - 7 - wave, hip_y - 1 + (wave % 2)),
-            (CX + lean - 10 - wave, hip_y + 4 + (wave % 2)), (CX + lean - 3, hip_y + 4)]
-    d.polygon(back, fill=CLOAK_DK, outline=INK)
-    # piernas (pies en P["feet"])
-    hips = [(CX + 2, hip_y), (CX - 2, hip_y)]
+            (CX + lean - 10 - wave, hip_y + 4 + (wave % 2)), (CX + lean - 7, hip_y + 1),
+            (CX + lean - 6, hip_y + 5), (CX + lean - 3, hip_y + 4)]
+    d.polygon(back, fill=CAPE_DK, outline=INK)
+    # marca de polilla en la capa
+    for sg in (-1, 1):
+        d.polygon([(CX + lean - 4, sh_y + 4), (CX + lean - 4 + sg * 4, sh_y + 1), (CX + lean - 4 + sg * 3, sh_y + 6)],
+                  fill=CAPE2)
+    # torso
+    body = [(CX + lean - 5, sh_y), (CX + lean + 5, sh_y), (CX + 5, hip_y + 1), (CX - 5, hip_y + 1)]
+    d.polygon(body, fill=CAPE, outline=INK)
+    d.polygon([(CX + lean + 1, sh_y + 1), (CX + lean + 5, sh_y + 1), (CX + 6, hip_y + 2), (CX + 2, hip_y + 2)],
+              fill=CAPE2)
+    d.line([(CX - 5, hip_y + 1), (CX + 5, hip_y + 1)], fill=GOLD3, width=1)   # cinturon
+    # piernas con rodilla, por encima de la capa: se ven en la carrera y el salto
+    hips = [(CX + 2, hip_y + 1), (CX - 2, hip_y + 1)]
     feet = P.get("feet", [(CX + 3, GROUND), (CX - 3, GROUND)])
     for i, (hp, ft) in enumerate(zip(hips, feet)):
-        col = CLOAK2 if i == 0 else CLOAK
-        limb(d, hp, ft, 3, col)
+        col = LEG2 if i == 0 else LEG
+        kn = ((hp[0] + ft[0]) // 2 + (1 if ft[0] > hp[0] else -1 if ft[0] < hp[0] else 0),
+              (hp[1] + ft[1]) // 2 - 1)
+        d.line([hp, kn, ft], fill=INK, width=5, joint="curve")
+        d.line([hp, kn, ft], fill=col, width=3, joint="curve")
         d.rectangle([ft[0] - 2, ft[1] - 1, ft[0] + 2, ft[1] + 1], fill=BOOT)
-    # torso
-    body = [(CX + lean - 5, sh_y), (CX + lean + 5, sh_y), (CX + 6, hip_y + 3), (CX - 6, hip_y + 3)]
-    d.polygon(body, fill=CLOAK, outline=INK)
-    d.polygon([(CX + lean + 1, sh_y + 1), (CX + lean + 5, sh_y + 1), (CX + 6, hip_y + 2), (CX + 2, hip_y + 2)],
-              fill=CLOAK2)
-    d.line([(CX - 5, hip_y + 1), (CX + 5, hip_y + 1)], fill=GOLD3, width=1)   # cinturon
     # brazo trasero
     bh = P.get("back_hand", (CX - 5, sh_y + 6))
     limb(d, (CX + lean - 3, sh_y + 2), bh, 2, CLOAK_DK)
     d.rectangle([bh[0] - 1, bh[1] - 1, bh[0] + 1, bh[1] + 1], fill=SKIN)
-    # cabeza (capucha)
+    # cabeza: pelo despeinado con un mechon de brasa (sin capucha)
     hx = lean + P.get("head_dx", 0)
     d.ellipse([CX + hx - 6, head_y - 6, CX + hx + 6, head_y + 6], fill=INK)
-    d.ellipse([CX + hx - 5, head_y - 5, CX + hx + 5, head_y + 5], fill=CLOAK)
-    d.arc([CX + hx - 5, head_y - 5, CX + hx + 5, head_y + 5], 200, 330, fill=CLOAK2, width=1)
+    d.ellipse([CX + hx - 5, head_y - 5, CX + hx + 5, head_y + 5], fill=HAIR)
+    # mechones de punta en la nuca y arriba
+    for tx, ty in ((-4, -6), (-1, -7), (2, -6), (-6, -3), (5, -3)):
+        d.point((CX + hx + tx, head_y + ty), fill=HAIR2)
+    d.rectangle([CX + hx - 2, head_y + 3, CX + hx + 4, head_y + 3], fill=HAIR2)
+    d.rectangle([CX + hx - 4, head_y - 2, CX + hx + 4, head_y - 1], fill=HAIR)   # flequillo
+    # cara
     d.rectangle([CX + hx - 3, head_y - 1, CX + hx + 3, head_y + 3], fill=SKIN)
+    d.line([(CX + hx - 3, head_y - 1), (CX + hx + 3, head_y - 1)], fill=rgb("#dcc3a4"))
+    # mechon de brasa que parpadea
+    flick = wave % 2
+    d.point((CX + hx + 3, head_y - 6), fill=GOLD3)
+    d.point((CX + hx + 4, head_y - 7 - flick), fill=EMBER)
+    d.point((CX + hx + 3, head_y - 8 - flick), fill=GOLD)
     ec = WHITE if P.get("focus") else INK
     edx = P.get("eye_dx", 0)
     if P.get("blink"):
@@ -89,12 +112,16 @@ def figure(im, P):
     else:
         d.rectangle([CX + hx - 2 + edx, head_y + 1, CX + hx - 2 + edx, head_y + 1], fill=ec)
         d.rectangle([CX + hx + 1 + edx, head_y + 1, CX + hx + 1 + edx, head_y + 1], fill=ec)
-    # bufanda
-    d.polygon([(CX + hx - 4, head_y + 6), (CX + hx + 4, head_y + 6), (CX + hx + 3, head_y + 9),
-               (CX + hx - 5 - wave // 2, head_y + 9)], fill=EMBER if P.get("scarf_red") else GOLD3, outline=INK)
+    # cierre de la capa en el cuello (un nudo dorado)
+    d.rectangle([CX + lean - 1, sh_y - 1, CX + lean + 1, sh_y], fill=GOLD3, outline=INK)
+    # chispa flotando sobre la cabeza
+    if P.get("spark", True):
+        sx, sy = CX + hx + 9, head_y - 11 + (wave % 2) - (1 if bob < 0 else 0)
+        d.point((sx, sy), fill=GOLD)
+        glow(im, sx, sy, 5, (255, 190, 110), 0.7)
     # brazo delantero y farol
     fh = P.get("hand", (CX + 7, sh_y + 5))
-    limb(d, (CX + lean + 3, sh_y + 2), fh, 2, CLOAK2)
+    limb(d, (CX + lean + 3, sh_y + 2), fh, 2, CAPE)
     d.rectangle([fh[0] - 1, fh[1] - 1, fh[0] + 1, fh[1] + 1], fill=SKIN)
     lx, ly = fh[0], fh[1] + 1
     d.line([(lx, ly - 3), (lx, ly - 1)], fill=GOLD3, width=1)

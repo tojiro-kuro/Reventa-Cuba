@@ -20,6 +20,7 @@ var crt_layer: CanvasLayer
 var fx_layer: Node2D
 var paused_world := false
 var transitioning := false
+var suppress_zone_card := false
 var current_room_id := ""
 var shake_amount := 0.0
 var shake_time := 0.0
@@ -71,7 +72,8 @@ func _setup_crt() -> void:
 	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/crt.gdshader")
+	# en equipos modestos: CRT ligero (sin copiar la pantalla completa)
+	mat.shader = load("res://shaders/crt_lite.gdshader" if Quality.low else "res://shaders/crt.gdshader")
 	rect.material = mat
 	rect.name = "CRT"
 	crt_layer.add_child(rect)
@@ -104,6 +106,8 @@ func load_room(rid: String, entry: Dictionary = {}) -> void:
 	_active_boss_setup()
 	_update_camera_limits()
 	_update_camera(true)
+	player.reset_physics_interpolation()
+	camera.reset_physics_interpolation()
 	# zona / musica
 	var zone := str(d.get("zone", "cuna"))
 	if str(d.get("music", "")) != "":
@@ -113,7 +117,8 @@ func load_room(rid: String, entry: Dictionary = {}) -> void:
 		visited[rid] = true
 		if zone != last_zone:
 			last_zone = zone
-			hud.show_zone(str(d.get("name", "")), str(d.get("subtitle", "")))
+			if not suppress_zone_card:
+				hud.show_zone(str(d.get("name", "")), str(d.get("subtitle", "")))
 		if not GS.flags.has("ep_" + zone):
 			GS.flags["ep_" + zone] = true
 			_show_episode_card(zone)
@@ -205,10 +210,15 @@ func _update_camera(instant := false) -> void:
 	else:
 		camera.offset = camera.offset.lerp(Vector2.ZERO, 0.35)
 
+## La camara se mueve en el paso fisico (60 Hz) y Godot interpola su posicion:
+## asi se ve suave a cualquier FPS y su ritmo no depende de los fotogramas.
+func _physics_process(_delta: float) -> void:
+	_update_camera()
+
+
 func _process(delta: float) -> void:
 	if room:
 		room.update_parallax(camera.global_position)
-	_update_camera()
 	if shake_time > 0.0:
 		shake_time -= delta
 		shake_amount = maxf(0.0, shake_amount - delta * 22.0)
@@ -241,9 +251,9 @@ func _update_hint() -> void:
 		if is_instance_valid(it) and it.has_method("can_interact") and it.can_interact():
 			if it.global_position.distance_to(player.global_position) < 30.0:
 				match it.kind:
-					"bench": hud.set_hint("[E] encender el farol")
-					"tablet": hud.set_hint("[E] leer")
-					"npc": hud.set_hint("[E] hablar")
+					"bench": hud.set_hint(Hint.key("interact") + " encender el farol")
+					"tablet": hud.set_hint(Hint.key("interact") + " leer")
+					"npc": hud.set_hint(Hint.key("interact") + " hablar")
 				return
 	# zonas de combate
 	hud.set_hint("")
@@ -278,18 +288,25 @@ func _try_exit(side: String, pl: Player) -> void:
 		"up": pl.global_position.y = 8
 		"down":
 			pl.global_position.y = room.h * 16 - 20
-			pl.hurt(1, pl.global_position + Vector2(0, 20))
+			pl.hurt(1, pl.global_position + Vector2(0, 20), "pinchos")
 
 func transition_to(rid: String, side: String) -> void:
 	if transitioning:
 		return
 	transitioning = true
 	player.frozen = true
-	var tw := hud.fade_to(1.0, 0.18)
-	await tw.finished
-	load_room(rid, {"from": current_room_id, "side": side})
-	var tw2 := hud.fade_to(0.0, 0.22)
-	await tw2.finished
+	var d: Dictionary = rooms.get(rid, rooms["cuna_a"])
+	var new_zone := str(d.get("zone", "cuna"))
+	var old_zone := str(rooms.get(current_room_id, {}).get("zone", ""))
+	var is_full := new_zone != old_zone
+	var ls := LoadingScreen.new()
+	add_child(ls)
+	suppress_zone_card = is_full
+	ls.play(new_zone, str(d.get("name", "")), str(d.get("subtitle", "")), is_full,
+		func(): load_room(rid, {"from": current_room_id, "side": side}))
+	await ls.finished
+	suppress_zone_card = false
+	ls.queue_free()
 	player.frozen = false
 	transitioning = false
 
@@ -332,7 +349,7 @@ func flash(color: Color) -> void:
 
 func spawn_burst(pos: Vector2, color: Color, n: int) -> void:
 	var tex := Art.proto("particle.png")
-	for i in n:
+	for i in Quality.fx(n):
 		var s := Sprite2D.new()
 		s.texture = tex
 		s.position = pos
@@ -350,7 +367,7 @@ func spawn_burst(pos: Vector2, color: Color, n: int) -> void:
 
 func spawn_dust(pos: Vector2, color: Color, n: int) -> void:
 	var tex := Art.proto("particle.png")
-	for i in n:
+	for i in Quality.fx(n):
 		var s := Sprite2D.new()
 		s.texture = tex
 		s.position = pos + Vector2(randf_range(-4, 4), 0)
